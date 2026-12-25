@@ -7,6 +7,7 @@ import {
 import { DEMO_COURSE_ID } from "@/config/app";
 import { CourseStatusList } from "@/features/courses/components/course-status-list";
 import type { LocalDataSnapshot, RemoteAccount } from "@/features/monitoring/repositories";
+import { PlansSection } from "@/features/plans/components/plans-section";
 import type { MonitoringState } from "@/types/monitoring";
 import { AccountCard } from "./account-card";
 import { BackupCard, type BackupCardProps } from "./backup-card";
@@ -68,6 +69,8 @@ export function SettingsView({
               onChangePassword={remote.onChangePassword}
             />
           ) : null}
+
+          {remote ? <PlansSection account={remote.account} /> : null}
 
           {remote ? null : (
           <article className="card settings-card">

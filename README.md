@@ -26,6 +26,7 @@ Incluye:
 - informe automático, tendencias y priorización;
 - informe del curso: indicadores del período, logro por criterio de éxito, trayectoria y estudiantes que requieren apoyo;
 - creación de cuenta y recuperación de contraseña (modo Supabase);
+- planes con solicitud y activación manual, y equipo del establecimiento (modo Supabase);
 - cursos e historial privados para cada cuenta docente;
 - estudiantes foco identificados con una estrella y fotografiados por clase;
 - importación de nómina desde Excel o CSV;
@@ -33,7 +34,7 @@ Incluye:
 - navegación responsive para computador y celular;
 - persistencia local en el navegador.
 
-El modo local sigue disponible para demostración. El modo Supabase incluye autenticación y persistencia permanente; pagos e inteligencia artificial quedan fuera del alcance actual.
+El modo local sigue disponible para demostración. El modo Supabase incluye autenticación y persistencia permanente; el cobro automático y la inteligencia artificial quedan fuera del alcance actual.
 
 ## Tecnologías
 

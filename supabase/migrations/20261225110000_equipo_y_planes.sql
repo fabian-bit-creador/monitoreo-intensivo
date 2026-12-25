@@ -353,14 +353,20 @@ $$;
 create function public.platform_requests()
 returns table (
   id uuid, plan_code text, billing_period text, seats integer, message text, status text, reply text,
-  created_at timestamptz, institution_name text, requester_name text, requester_email text
+  created_at timestamptz, institution_name text, requester_name text, requester_email text,
+  current_ends_on date
 )
 language plpgsql stable security definer set search_path = '' as $$
 begin
   perform app.require_platform_admin();
   return query
   select r.id, r.plan_code, r.billing_period, r.seats, r.message, r.status, r.reply, r.created_at,
-    coalesce(s.name, r.institution_name), p.full_name, u.email::text
+    coalesce(s.name, r.institution_name), p.full_name, u.email::text,
+    -- Renovación anticipada: el período nuevo parte cuando termina el vigente.
+    (select x.ends_on from public.subscriptions x
+     where x.plan_code = r.plan_code and x.ends_on >= app.today() and x.school_id = coalesce(
+       r.school_id, (select o.id from public.schools o where o.kind = 'personal' and o.owner_id = r.user_id and r.institution_name is null)
+     ))
   from public.plan_requests r
   join public.profiles p on p.id = r.user_id
   join auth.users u on u.id = r.user_id

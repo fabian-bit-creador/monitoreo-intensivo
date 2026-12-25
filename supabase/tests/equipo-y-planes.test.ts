@@ -187,6 +187,26 @@ describe("solicitudes", () => {
   });
 });
 
+describe("renovación", () => {
+  const pendingEnd = async (id: string) => (
+    (await rpc<{ id: string; current_ends_on: string | null }>(db.pool, duenia, "platform_requests")).find((row) => row.id === id)?.current_ends_on
+  );
+
+  it("informa hasta cuándo está vigente el mismo plan, para no perder días pagados", async () => {
+    await savePlan({ code: "docente" });
+    await savePlan({ code: "establecimiento" });
+    const first = await request(docente, "docente");
+    expect(await pendingEnd(first.id)).toBeNull();
+    await approve(first.id, await day(12));
+    expect(await pendingEnd((await request(docente, "docente")).id)).not.toBeNull();
+    // Un establecimiento nuevo no hereda la vigencia del plan personal.
+    await rpc(db.pool, docente, "cancel_plan_request", [(await asUser(db.pool, docente, async (client) => (
+      await client.query("select id from public.plan_requests where status = 'pending'")
+    ).rows))[0].id]);
+    expect(await pendingEnd((await request(docente, "establecimiento", { institution: "Colegio Aparte" })).id)).toBeNull();
+  });
+});
+
 describe("administración de la plataforma", () => {
   it("no la obtiene una administración de establecimiento ni se puede autoasignar", async () => {
     const { rows } = await db.pool.query("select public.bootstrap_school('Colegio Aparte', $1) as id", [directora]);

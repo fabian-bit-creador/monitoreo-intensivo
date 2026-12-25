@@ -6,6 +6,7 @@ import type { Session } from "@supabase/supabase-js";
 import { BrandLockup, BrandMark } from "@/components/layout/brand";
 import { APP_NAME } from "@/config/app";
 import { authMessage, OTHER_BROWSER_MESSAGE, returnMessage } from "@/features/auth/lib/auth-messages";
+import { SIGN_UP_PARAM } from "@/features/auth/lib/sign-up-link";
 import { authOptions, getSupabaseClient } from "@/lib/supabase";
 import { LoginScreen } from "./login-screen";
 import { NewPasswordForm } from "./new-password-form";
@@ -17,9 +18,6 @@ export type AuthSession = {
   /** Devuelve un mensaje de error, o null si se guardó. */
   changePassword: (password: string) => Promise<string | null>;
 };
-
-/** Enlace que abre directamente «Crear cuenta», por ejemplo desde una invitación. */
-export const SIGN_UP_PARAM = "crear-cuenta";
 
 const RETURN_KEYS = ["code", "error", "error_code", "error_description", "state", SIGN_UP_PARAM];
 

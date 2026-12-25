@@ -18,6 +18,7 @@ Para la versión 0.1, la referencia visual y funcional es `docs/migration-invent
 - `src/features/reports`: informe y exportadores.
 - `src/features/history`: historial longitudinal.
 - `src/features/settings`: configuración.
+- `src/features/plans` y `src/features/team`: planes, suscripciones y equipo del establecimiento (ADR 0008).
 - `src/features/courses` y `src/features/teachers`: componentes del dominio respectivo.
 - `src/types/monitoring.ts`: modelos compartidos.
 - `src/data/demo-state.ts`: única fuente de datos demostrativos.

@@ -85,6 +85,37 @@ Para invitar, basta compartir `https://monitoreo-intensivo.vercel.app/?crear-cue
 `void_observation`. Es opcional para publicar: **sin ella la app funciona igual y solo oculta
 «Deshacer»**. No borra ni modifica registros existentes.
 
+## Vender planes y formar equipos
+
+Requiere la migración `20261225110000_equipo_y_planes.sql` (ADR 0008). Al aplicarla **no cambia nada
+para las cuentas actuales**: los planes vienen ocultos, sin precio y sin límites. Sin ella, la app
+oculta «Plan» y «Equipo».
+
+1. **Definir quién administra la plataforma.** Esa persona crea primero su cuenta en la app. Luego, en
+   el editor SQL del proyecto:
+
+   ```sql
+   insert into public.platform_admins (user_id)
+   select id from auth.users where email = 'correo@ejemplo.cl';
+   ```
+
+   Debe responder `INSERT 0 1`. Para quitar el permiso, se borra esa fila.
+2. **Configurar los planes** en la app: Configuración → Planes y cobros → Planes. Ahí se escriben
+   precios, límites, enlaces de pago e instrucciones de transferencia, y se marca «Publicado».
+3. **Activar.** Cada solicitud llega a «Solicitudes». Tras confirmar el pago, «Activar plan» propone la
+   fecha de término; si es una renovación anticipada, suma desde el término vigente.
+
+Antes de publicar el plan **Gratis**, conviene revisar cuántos cursos tienen las cuentas actuales: su
+límite rige para todas las que no tengan un plan pagado. Nadie pierde cursos; solo no podrá crear ni
+recuperar otros sobre el límite.
+
+La app no avisa por correo de solicitudes nuevas ni de vencimientos: hay que revisar «Solicitudes» y
+«Activos».
+
+Un plan de establecimiento crea el establecimiento y deja a quien lo pidió en la administración. Esa
+persona invita a su equipo desde Configuración → Equipo y comparte el mensaje que entrega la app. No ve
+los cursos ni los registros de otros docentes (ADR 0006).
+
 ## Protección de contraseñas (plan Free)
 
 En Authentication → Providers → Email de cada proyecto:

@@ -1,4 +1,4 @@
-import type { MonitoringCode, MonitoringState, RoomLayoutName, Student } from "@/types/monitoring";
+import type { MonitoringCode, MonitoringState, Observation, RoomLayoutName, Student } from "@/types/monitoring";
 
 /** Filas tal como las devuelve Supabase, ya filtradas por RLS. */
 export type DbRows = {
@@ -80,8 +80,14 @@ export type DbRows = {
     progress: number;
     note: string | null;
     observed_at: string;
+    /** ADR 0007; no viene si falta la migración. */
+    voided_at?: string | null;
   }>;
+  /** La base ya permite deshacer un registro (ADR 0007). */
+  supportsUndo?: boolean;
 };
+
+export type ObservationRow = DbRows["observations"][number];
 
 export type RemoteAccount = {
   userId: string;
@@ -91,6 +97,8 @@ export type RemoteAccount = {
   adminSchoolIds: string[];
   /** Espacio personal de la cuenta (ADR 0004), si existe. */
   personalSpaceId: string | null;
+  /** «Deshacer» aparece solo si la base ya tiene la función (ADR 0007). */
+  supportsUndo: boolean;
   schools: Array<{
     id: string;
     name: string;
@@ -103,7 +111,21 @@ export type RemoteAccount = {
 export type RemoteIndex = {
   sessionUuid: Map<number, string>;
   sessionSeq: Map<string, number>;
+  observationUuid: Map<number, string>;
 };
+
+export function mapObservation(row: ObservationRow, sessionId: number): Observation {
+  return {
+    id: Number(row.seq),
+    sessionId,
+    studentId: row.enrollment_id,
+    round: row.round,
+    code: row.code,
+    progress: row.progress,
+    note: row.note,
+    createdAt: row.observed_at,
+  };
+}
 
 function byText<T>(key: (item: T) => string) {
   return (first: T, second: T) => key(first).localeCompare(key(second));
@@ -225,18 +247,10 @@ export function mapRowsToState(rows: DbRows): { state: MonitoringState; index: R
         ...(row.is_focus === undefined ? {} : { isFocus: row.is_focus }),
       })),
     observations: rows.observations
-      .filter((row) => sessionSeq.has(row.session_id))
+      // Una observación anulada se conserva en la base, pero no cuenta.
+      .filter((row) => sessionSeq.has(row.session_id) && !row.voided_at)
       .sort((first, second) => Number(first.seq) - Number(second.seq))
-      .map((row) => ({
-        id: Number(row.seq),
-        sessionId: sessionSeq.get(row.session_id)!,
-        studentId: row.enrollment_id,
-        round: row.round,
-        code: row.code,
-        progress: row.progress,
-        note: row.note,
-        createdAt: row.observed_at,
-      })),
+      .map((row) => mapObservation(row, sessionSeq.get(row.session_id)!)),
     source: {
       title: rows.schools.map((school) => school.name).join(" · ") || "Establecimiento",
       tabs: [],
@@ -259,13 +273,18 @@ export function mapRowsToState(rows: DbRows): { state: MonitoringState; index: R
       Number(second.kind === "personal") - Number(first.kind === "personal") || first.name.localeCompare(second.name, "es"));
   return {
     state,
-    index: { sessionUuid, sessionSeq },
+    index: {
+      sessionUuid,
+      sessionSeq,
+      observationUuid: new Map(rows.observations.map((row) => [Number(row.seq), row.id])),
+    },
     account: {
       userId: rows.userId,
       email: rows.userEmail,
       fullName,
       adminSchoolIds: schools.filter((school) => school.role === "admin").map((school) => school.id),
       personalSpaceId: schools.find((school) => school.kind === "personal")?.id ?? null,
+      supportsUndo: rows.supportsUndo === true,
       schools,
     },
   };

@@ -1,65 +1,88 @@
 "use client";
 
 import { ReactNode, useEffect, useState } from "react";
-import { LoaderCircle } from "lucide-react";
+import { KeyRound, LoaderCircle } from "lucide-react";
 import type { Session } from "@supabase/supabase-js";
-import { BrandMark } from "@/components/layout/brand";
+import { BrandLockup, BrandMark } from "@/components/layout/brand";
 import { APP_NAME } from "@/config/app";
-import { enabledAuthProviders, getSupabaseClient } from "@/lib/supabase";
+import { authMessage, OTHER_BROWSER_MESSAGE, returnMessage } from "@/features/auth/lib/auth-messages";
+import { SIGN_UP_PARAM } from "@/features/auth/lib/sign-up-link";
+import { authOptions, getSupabaseClient } from "@/lib/supabase";
 import { LoginScreen } from "./login-screen";
+import { NewPasswordForm } from "./new-password-form";
 
 export type AuthSession = {
   userId: string;
   email: string;
   signOut: () => Promise<void>;
+  /** Devuelve un mensaje de error, o null si se guardó. */
+  changePassword: (password: string) => Promise<string | null>;
 };
 
-/** Al volver de Google con un error, Supabase lo deja en la dirección. */
-function readReturnError() {
-  if (typeof window === "undefined") return "";
-  const params = new URLSearchParams(window.location.search || window.location.hash.slice(1));
-  const description = params.get("error_description") ?? params.get("error");
-  return description ? `No fue posible ingresar con Google: ${description}` : "";
+const RETURN_KEYS = ["code", "error", "error_code", "error_description", "state", SIGN_UP_PARAM];
+
+/** Lo que trae la dirección al abrir la página, antes de limpiarla. */
+function readArrival() {
+  if (typeof window === "undefined") return { error: "", signUp: false };
+  const { search, hash } = window.location;
+  return { error: returnMessage(search, hash), signUp: new URLSearchParams(search).has(SIGN_UP_PARAM) };
 }
 
 /** Quita ?code= y los errores de la dirección después de procesarlos. */
 function cleanReturnUrl() {
   const url = new URL(window.location.href);
-  const keys = ["code", "error", "error_code", "error_description", "state"];
-  if (!keys.some((key) => url.searchParams.has(key)) && !url.hash.includes("error")) return;
-  keys.forEach((key) => url.searchParams.delete(key));
+  if (!RETURN_KEYS.some((key) => url.searchParams.has(key)) && !url.hash.includes("error")) return;
+  RETURN_KEYS.forEach((key) => url.searchParams.delete(key));
   url.hash = "";
   window.history.replaceState(null, "", url.toString());
 }
 
-function signInMessage(message: string) {
-  if (/invalid login credentials/i.test(message)) return "Correo o contraseña incorrectos.";
-  if (/email not confirmed/i.test(message)) return "Confirma tu correo antes de ingresar.";
-  if (/fetch|network/i.test(message)) return "No hay conexión con el servidor. Inténtalo de nuevo.";
-  return "No fue posible ingresar. Inténtalo de nuevo.";
+/** Adónde vuelven los enlaces del correo y Google. */
+function returnUrl() {
+  return `${window.location.origin}${window.location.pathname}`;
 }
+
+type SupabaseGateProps = {
+  children: (session: AuthSession) => ReactNode;
+  /** Se muestra bajo el formulario de ingreso. */
+  loginNotice?: ReactNode;
+};
 
 /**
  * Pide iniciar sesión con Supabase Auth y entrega la sesión a la aplicación.
  * La autoría de clases y registros sale de esta cuenta, no de un selector.
  */
-export function SupabaseGate({ children }: { children: (session: AuthSession) => ReactNode }) {
+export function SupabaseGate({ children, loginNotice }: SupabaseGateProps) {
   const [client] = useState(getSupabaseClient);
   const [session, setSession] = useState<Session | null | undefined>(undefined);
-  const [google, setGoogle] = useState(false);
-  const [returnError] = useState(readReturnError);
+  const [options, setOptions] = useState({ google: false, signUp: false });
+  const [arrival] = useState(readArrival);
+  const [linkFailed, setLinkFailed] = useState(false);
+  const [recovering, setRecovering] = useState(false);
 
   useEffect(() => {
     let active = true;
-    client.auth.getSession().then(({ data }) => {
+    void client.auth.getSession().then(async ({ data }) => {
+      // Sin sesión se esperan las opciones de ingreso: así el formulario no
+      // cambia de forma mientras alguien empieza a escribir.
+      const available = data.session ? null : await authOptions();
       if (!active) return;
-      setSession(data.session);
+      // Supabase quita ?code= al canjearlo: si sigue ahí, no pudo hacerlo.
+      setLinkFailed(!data.session && new URLSearchParams(window.location.search).has("code"));
+      if (available) setOptions(available);
+      setSession((current) => current ?? data.session);
       cleanReturnUrl();
     });
-    enabledAuthProviders().then((providers) => {
-      if (active) setGoogle(providers.google);
+    const { data } = client.auth.onAuthStateChange((event, next) => {
+      if (event === "PASSWORD_RECOVERY") setRecovering(true);
+      if (event === "SIGNED_OUT") {
+        setRecovering(false);
+        // Quien abrió la página con la sesión iniciada no las había pedido.
+        void authOptions().then((available) => active && setOptions(available));
+      }
+      // La primera sesión la entrega getSession, junto con las opciones de ingreso.
+      if (event !== "INITIAL_SESSION") setSession(next);
     });
-    const { data } = client.auth.onAuthStateChange((_event, next) => setSession(next));
     return () => {
       active = false;
       data.subscription.unsubscribe();
@@ -79,22 +102,58 @@ export function SupabaseGate({ children }: { children: (session: AuthSession) =>
   if (!session) {
     return (
       <LoginScreen
-        initialError={returnError}
+        initialMode={arrival.signUp ? "sign-up" : "sign-in"}
+        initialError={arrival.error || (linkFailed ? OTHER_BROWSER_MESSAGE : "")}
+        notice={loginNotice}
         onSignIn={async (email, password) => {
           const { error } = await client.auth.signInWithPassword({ email, password });
-          return error ? signInMessage(error.message) : null;
+          return error ? authMessage(error, "No fue posible ingresar. Inténtalo de nuevo.") : null;
         }}
-        onGoogle={google ? async () => {
+        onSignUp={options.signUp ? async ({ fullName, email, password }) => {
+          const { error } = await client.auth.signUp({
+            email,
+            password,
+            options: { data: { full_name: fullName }, emailRedirectTo: returnUrl() },
+          });
+          return error ? authMessage(error, "No fue posible crear tu cuenta. Inténtalo de nuevo.") : null;
+        } : undefined}
+        onRecover={async (email) => {
+          const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo: returnUrl() });
+          return error ? authMessage(error, "No fue posible enviar el enlace. Inténtalo de nuevo.") : null;
+        }}
+        onResend={async (email) => {
+          const { error } = await client.auth.resend({ type: "signup", email, options: { emailRedirectTo: returnUrl() } });
+          return error ? authMessage(error, "No fue posible reenviar el correo. Inténtalo de nuevo.") : null;
+        }}
+        onGoogle={options.google ? async () => {
           const { error } = await client.auth.signInWithOAuth({
             provider: "google",
-            options: {
-              redirectTo: `${window.location.origin}${window.location.pathname}`,
-              queryParams: { prompt: "select_account" },
-            },
+            options: { redirectTo: returnUrl(), queryParams: { prompt: "select_account" } },
           });
-          return error ? signInMessage(error.message) : null;
+          return error ? authMessage(error, "No fue posible ingresar con Google. Inténtalo de nuevo.") : null;
         } : undefined}
       />
+    );
+  }
+
+  const changePassword = async (password: string) => {
+    const { error } = await client.auth.updateUser({ password });
+    return error ? authMessage(error, "No fue posible guardar la contraseña. Inténtalo de nuevo.") : null;
+  };
+
+  if (recovering) {
+    return (
+      <div className="loading-screen login-screen">
+        <section className="card login-card form-stack">
+          <BrandLockup />
+          <div>
+            <KeyRound size={22} />
+            <h1>Elige una contraseña nueva</h1>
+            <p>Para la cuenta {session.user.email}. Después entrarás directo a tus cursos.</p>
+          </div>
+          <NewPasswordForm onSave={changePassword} onDone={() => setRecovering(false)} />
+        </section>
+      </div>
     );
   }
 
@@ -104,5 +163,6 @@ export function SupabaseGate({ children }: { children: (session: AuthSession) =>
     signOut: async () => {
       await client.auth.signOut();
     },
+    changePassword,
   });
 }

@@ -1,7 +1,8 @@
-import { FormEvent } from "react";
+import { FormEvent, useState } from "react";
 import { Activity, LoaderCircle, Sparkles } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
-import { todayIso } from "@/lib/date";
+import { shortDate, todayIso } from "@/lib/date";
+import type { ClassPlan } from "@/features/monitoring/lib/quick-record";
 import type { CreateSessionInput } from "@/features/monitoring/lib/monitoring-service";
 import type { Course, RoomTemplate, Teacher } from "@/types/monitoring";
 
@@ -12,6 +13,8 @@ type SessionFormModalProps = {
   teacherId: string;
   selectedTemplateId: string;
   roomTemplates: RoomTemplate[];
+  /** Clases anteriores del curso, para partir de sus datos. */
+  recentPlans: ClassPlan[];
   busy: boolean;
   onSubmit: (input: CreateSessionInput) => void;
   onClose: () => void;
@@ -25,10 +28,12 @@ export function SessionFormModal(props: SessionFormModalProps) {
     teacherId,
     selectedTemplateId,
     roomTemplates,
+    recentPlans,
     busy,
     onSubmit,
     onClose,
   } = props;
+  const [plan, setPlan] = useState<ClassPlan | null>(null);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -67,14 +72,40 @@ export function SessionFormModal(props: SessionFormModalProps) {
           <span>Fecha</span>
           <input name="date" type="date" defaultValue={todayIso()} required />
         </label>
+        {recentPlans.length ? (
+          <label>
+            <span>Partir desde una clase anterior</span>
+            <select
+              value={plan?.sessionId ?? ""}
+              onChange={(event) => setPlan(
+                recentPlans.find((item) => String(item.sessionId) === event.target.value) ?? null,
+              )}
+            >
+              <option value="">Escribir una clase nueva</option>
+              {recentPlans.map((item) => (
+                <option key={item.sessionId} value={item.sessionId}>
+                  {shortDate(item.date)} · {item.module} · {item.objective}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         <label>
           <span>Módulo o asignatura</span>
-          <input name="module" placeholder="Ej.: Atención de clientes" required />
+          <input
+            key={`module-${plan?.sessionId}`}
+            name="module"
+            defaultValue={plan?.module}
+            placeholder="Ej.: Atención de clientes"
+            required
+          />
         </label>
         <label>
           <span>Objetivo o entregable</span>
           <textarea
+            key={`objective-${plan?.sessionId}`}
             name="objective"
+            defaultValue={plan?.objective}
             rows={3}
             placeholder="¿Qué deben producir o demostrar los estudiantes?"
             required
@@ -83,7 +114,9 @@ export function SessionFormModal(props: SessionFormModalProps) {
         <label>
           <span>Criterios de éxito</span>
           <textarea
+            key={`criteria-${plan?.sessionId}`}
             name="successCriteria"
+            defaultValue={plan?.successCriteria}
             rows={3}
             placeholder="¿Qué comprobarás antes de marcar C?"
             required
@@ -91,7 +124,7 @@ export function SessionFormModal(props: SessionFormModalProps) {
         </label>
         <div className="form-help">
           <Sparkles size={17} />
-          <p>Estos datos aparecerán en el informe y ayudarán a interpretar I, R y C.</p>
+          <p>Si repites el mismo criterio de éxito, el informe del curso muestra cómo avanza ese aprendizaje.</p>
         </div>
         <button className="primary-button wide" disabled={busy}>
           {busy

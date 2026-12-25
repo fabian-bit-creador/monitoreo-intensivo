@@ -9,9 +9,13 @@ import {
   Plus,
   Search,
   UsersRound,
+  Zap,
 } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ClassroomMap } from "./classroom-map";
+import { QuickRecordBar } from "./quick-record-bar";
+import type { QuickRecord } from "@/features/monitoring/hooks/use-quick-record";
+import { studentsWithoutRecord } from "@/features/monitoring/lib/quick-record";
 import { StudentList } from "@/features/students/components/student-list";
 import { shortDate } from "@/lib/date";
 import type {
@@ -58,6 +62,9 @@ export type MonitorViewProps = {
   onStart: () => void;
   onClose: () => void;
   busy: boolean;
+  quick: QuickRecord;
+  /** Presentes observados en el recorrido elegido. */
+  observedInRound: number;
 };
 
 export function MonitorView(props: MonitorViewProps) {
@@ -92,6 +99,8 @@ export function MonitorView(props: MonitorViewProps) {
     onStart,
     onClose,
     busy,
+    quick,
+    observedInRound,
   } = props;
   const seated = new Set(seatAssignments.map((assignment) => assignment.studentId));
   const unseated = allStudents.filter((student) => student.active && !seated.has(student.id)).length;
@@ -153,6 +162,7 @@ export function MonitorView(props: MonitorViewProps) {
       latest={latest}
       presenceMap={metrics?.presenceMap ?? new Map()}
       onSelect={selectSeat}
+      pending={quick.pending}
       movingStudent={movingStudent}
       onEmpty={moveTo}
       reorganizing={reorganizing}
@@ -209,8 +219,17 @@ export function MonitorView(props: MonitorViewProps) {
           <p>{session.objective}</p>
         </div>
         <div className="heading-actions">
+          {session.status === "active" && !reorganizing ? (
+            <button
+              className={`move-button quick-toggle ${quick.enabled ? "active" : ""}`}
+              aria-pressed={quick.enabled}
+              onClick={() => quick.setEnabled(!quick.enabled)}
+            >
+              <Zap size={17} /> Registro rápido
+            </button>
+          ) : null}
           {session.status === "active" ? (
-            <button className="finish-button" onClick={onClose} disabled={busy}>
+            <button className="finish-button" onClick={onClose} disabled={busy || quick.savingCount > 0}>
               <ClipboardCheck size={18} /> Finalizar clase
             </button>
           ) : (
@@ -288,11 +307,23 @@ export function MonitorView(props: MonitorViewProps) {
 
       {roomTools}
 
+      {quick.enabled && session.status === "active" && metrics ? (
+        <QuickRecordBar
+          quick={quick}
+          round={round}
+          observed={observedInRound}
+          present={metrics.present.length}
+          remaining={studentsWithoutRecord(metrics.roster, metrics.latest, metrics.presenceMap)
+            .filter((student) => !quick.pending.has(student.id))}
+        />
+      ) : null}
+
       {layoutMode === "map" && !search ? classroomMap : (
         <StudentList
           students={students}
           latest={latest}
           presenceMap={metrics?.presenceMap ?? new Map()}
+          pending={quick.pending}
           onSelect={selectSeat}
           movingStudent={movingStudent}
         />

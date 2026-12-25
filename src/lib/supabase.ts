@@ -24,18 +24,23 @@ export function getSupabaseClient() {
 }
 
 /**
- * Proveedores activos en Supabase Auth. El botón de Google solo aparece si
- * el dueño del proyecto lo configuró (ADR 0004).
+ * Opciones de ingreso activas en Supabase Auth. El botón de Google solo aparece
+ * si el dueño del proyecto lo configuró (ADR 0004), y «Crear cuenta», si el
+ * proyecto acepta registros (ADR 0007).
  */
-export async function enabledAuthProviders(): Promise<{ google: boolean }> {
+export async function authOptions(): Promise<{ google: boolean; signUp: boolean }> {
+  const none = { google: false, signUp: false };
   const config = supabaseConfig();
-  if (!config) return { google: false };
+  if (!config) return none;
   try {
     const response = await fetch(`${config.url}/auth/v1/settings`, { headers: { apikey: config.key } });
-    if (!response.ok) return { google: false };
-    const settings = await response.json() as { external?: Record<string, boolean> };
-    return { google: settings.external?.google === true };
+    if (!response.ok) return none;
+    const settings = await response.json() as { external?: Record<string, boolean>; disable_signup?: boolean };
+    return {
+      google: settings.external?.google === true,
+      signUp: settings.external?.email === true && settings.disable_signup !== true,
+    };
   } catch {
-    return { google: false };
+    return none;
   }
 }

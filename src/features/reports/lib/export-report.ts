@@ -1,4 +1,6 @@
 import { APP_NAME } from "@/config/app";
+import { cellLabel } from "@/features/reports/components/student-cell";
+import type { ClassResult, CourseSummary, Learning, StudentResult } from "./course-analytics";
 import type {
   ClassSession,
   Course,
@@ -103,4 +105,68 @@ export async function exportSessionPdf(context: ExportContext) {
     headStyles: { fillColor: [23, 55, 94] },
   });
   document.save(`monitoreo-pi-${session.date}.pdf`);
+}
+
+type CourseExport = {
+  course: Course;
+  classes: ClassResult[];
+  summary: CourseSummary;
+  learnings: Learning[];
+  students: StudentResult[];
+};
+
+const orEmpty = (value: number | null) => value ?? "";
+
+/** Informe del curso: resumen, clases, aprendizajes y trayectoria. */
+export async function exportCourseExcel({ course, classes, summary, learnings, students }: CourseExport) {
+  const XLSX = await import("xlsx");
+  const workbook = XLSX.utils.book_new();
+  const first = classes[0].session.date;
+  const last = classes[classes.length - 1].session.date;
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+    [`${APP_NAME.toLocaleUpperCase("es")} · INFORME DEL CURSO`],
+    ["Curso", course.name],
+    ["Período", `${first} a ${last}`],
+    ["Clases finalizadas", summary.classes],
+    [],
+    ["Indicador", "%", "Casos", "Total", "Cálculo"],
+    ["Cobertura", orEmpty(summary.coverage), summary.observed, summary.present, "Observados ÷ presentes"],
+    ["Logro comprobado", orEmpty(summary.achievement), summary.counts.C, summary.observed, "C ÷ observados"],
+    ["Requieren inicio", orEmpty(summary.needsStart), summary.counts.I, summary.observed, "I ÷ observados"],
+    ["Progresión", orEmpty(summary.progression), summary.progressed, summary.startedInI, "Pasaron de I a R o C ÷ quienes estuvieron en I"],
+    ["Asistencia", orEmpty(summary.attendance), summary.present, summary.enrolled, "Presentes ÷ nómina"],
+  ]), "Resumen");
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(classes.map(({ session, metrics }) => ({
+    Fecha: session.date,
+    Módulo: session.module,
+    Objetivo: session.objective,
+    "Criterio de éxito": session.successCriteria,
+    Presentes: metrics.present.length,
+    Ausentes: metrics.absent,
+    Observados: metrics.observed,
+    I: metrics.counts.I,
+    R: metrics.counts.R,
+    C: metrics.counts.C,
+    "Cobertura %": metrics.coverage,
+  }))), "Clases");
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(learnings.map((item) => ({
+    Módulo: item.module,
+    "Criterio de éxito": item.criterion,
+    Clases: item.summary.classes,
+    Presentes: item.summary.present,
+    Observados: item.summary.observed,
+    I: item.summary.counts.I,
+    R: item.summary.counts.R,
+    C: item.summary.counts.C,
+    "Logro %": orEmpty(item.summary.achievement),
+    "Última vez": item.lastDate,
+  }))), "Aprendizajes");
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+    ["N°", "Estudiante", "Asistió", "Observado", "En C", "Requiere apoyo", ...classes.map(({ session }) => `${session.date} ${session.module}`)],
+    ...students.map((row) => [
+      row.student.number ?? "", row.student.fullName, row.attended, row.observed, row.achieved,
+      classes.length >= 2 ? row.support ?? "" : "", ...row.cells.map(cellLabel),
+    ]),
+  ]), "Estudiantes");
+  XLSX.writeFile(workbook, `informe-curso-${last}.xlsx`);
 }

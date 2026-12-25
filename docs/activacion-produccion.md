@@ -10,7 +10,7 @@ producción requiere modificar el código.
 | Proyecto | Uso | Esquema |
 |---|---|---|
 | `kuqrulqfmpchmmjfellf` | Producción | No verificado desde la cuenta de Supabase de esta sesión (está en otra cuenta) |
-| `kpgtydpzslxkhwhbjkak` (piloto) | Vistas previas de cada PR (variables de Preview) | Cuatro migraciones verificadas el 12-10-2026; **falta** `20261018193145_cursos_personales_y_foco` |
+| `kpgtydpzslxkhwhbjkak` (piloto) | Vistas previas de cada PR (variables de Preview) | Las siete migraciones, verificadas el 25-12-2026 |
 
 Cada proyecto es independiente (su base, su Auth, sus claves): usar uno no afecta a los demás. El
 plan Free permite dos proyectos activos por persona dueña o administradora, sumando sus
@@ -18,16 +18,23 @@ organizaciones; los pausados no cuentan.
 
 ### Consecuencias en las vistas previas
 
-- Cargan y permiten registrar observaciones gracias a la consulta alternativa para columnas no
-  migradas (`42703`), que corrige el PR #15.
-- **No pueden crear cursos** ni usar estudiantes foco, archivar o editar cursos: el piloto no tiene
-  esas operaciones (`PGRST202`). Se resuelve aplicando la migración `20261018193145` al piloto.
+- El 25-12-2026 se aplicaron al piloto `20261018193145_cursos_personales_y_foco`,
+  `20261225100000_anular_registro` y `20261225110000_equipo_y_planes`, sin borrar datos de prueba.
+  Ya admite crear, editar y archivar cursos, estudiantes foco, deshacer registros, equipo y planes.
+- Los planes de ejemplo quedaron sin publicar y sin precio, y nadie administra la plataforma: no hay
+  límites para ninguna cuenta. Para probar la venta, ver «Vender planes y formar equipos».
+- Las siete se aplicaron por SQL, sin historial de la CLI. Antes de usar el flujo «Migraciones de
+  Supabase» → `aplicar` contra el piloto, hay que ejecutar una vez `marcar-aplicadas` con las siete
+  versiones; si no, intentaría aplicarlas de nuevo y fallaría.
+- El proyecto hiberna cuando pasa un tiempo sin uso. La primera consulta de la app lo despierta (tardó
+  7 segundos el 25-12-2026).
 
 ### Verificación pendiente en producción
 
-Quien tenga acceso al proyecto `kuqrulqfmpchmmjfellf` debería comprobar que tiene las cinco
-migraciones de `supabase/migrations`. La comparación de huellas usada con el piloto (funciones,
-políticas, permisos, columnas, índices y restricciones) se puede repetir allí.
+Quien tenga acceso al proyecto `kuqrulqfmpchmmjfellf` debería comprobar cuáles de las siete
+migraciones de `supabase/migrations` tiene. El cambio del 25-12-2026 fue solo en el piloto. La
+comparación de huellas usada con el piloto (funciones, políticas, permisos, columnas, índices y
+restricciones) se puede repetir allí.
 
 ## Cuentas de prueba (solo en el piloto)
 

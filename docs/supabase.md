@@ -147,7 +147,7 @@ Sin estas variables, la aplicación funciona en modo local, como antes.
 proyecto en producción requiere modificar el código. Nunca se incorpora una clave `service_role`.
 
 Las **vistas previas** usan las variables de Preview: hoy, el proyecto piloto
-`kpgtydpzslxkhwhbjkak`. Ese proyecto no tiene la migración `20261018193145_cursos_personales_y_foco`.
+`kpgtydpzslxkhwhbjkak`, con las siete migraciones aplicadas.
 Ver [activacion-produccion.md](activacion-produccion.md).
 
 ## Datos guardados en el navegador

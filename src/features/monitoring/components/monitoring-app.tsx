@@ -361,6 +361,7 @@ function MonitoringWorkspace({ session, createRepository, localData = null }: Mo
                 account,
                 onSignOut: () => void session.signOut(),
                 onUpdateName: updateProfileName,
+                onChangePassword: session.changePassword,
               } : null}
             />
           ) : null}

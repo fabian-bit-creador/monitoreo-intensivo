@@ -1,78 +1,179 @@
 import { FormEvent, ReactNode, useState } from "react";
-import { AlertTriangle, LoaderCircle, LogIn } from "lucide-react";
+import { AlertTriangle, ArrowLeft, LoaderCircle, LogIn, MailCheck, Send, UserPlus } from "lucide-react";
 import { BrandLockup } from "@/components/layout/brand";
+import { MIN_PASSWORD_LENGTH, passwordProblem } from "@/features/auth/lib/auth-messages";
+import { GoogleButton } from "./google-button";
+import { PasswordField } from "./password-field";
+
+export type LoginMode = "sign-in" | "sign-up" | "recover";
+
+export type SignUpInput = { fullName: string; email: string; password: string };
 
 type LoginScreenProps = {
-  /** Devuelve un mensaje de error, o null si ingresó. */
+  /** Cada acción devuelve un mensaje de error, o null si resultó. */
   onSignIn: (email: string, password: string) => Promise<string | null>;
-  /** Solo si Google está activo en Supabase. Devuelve un error, o null si redirige. */
+  /** Solo si el proyecto acepta cuentas nuevas. */
+  onSignUp?: (input: SignUpInput) => Promise<string | null>;
+  onRecover: (email: string) => Promise<string | null>;
+  onResend: (email: string) => Promise<string | null>;
+  /** Solo si Google está activo en Supabase; si resulta, el navegador ya va camino a Google. */
   onGoogle?: () => Promise<string | null>;
+  initialMode?: LoginMode;
   initialError?: string;
   /** Aviso bajo el formulario, por ejemplo, datos guardados sin cuenta. */
   notice?: ReactNode;
 };
 
-/** Logo de Google para el botón de ingreso, según su guía de marca. */
-function GoogleMark() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
-      <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z" />
-      <path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z" />
-      <path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z" />
-      <path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.2 0-11.5-4.2-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z" />
-    </svg>
-  );
-}
+const COPY: Record<LoginMode, { title: string; submit: string }> = {
+  "sign-in": { title: "Ingresar", submit: "Ingresar" },
+  "sign-up": { title: "Crea tu cuenta", submit: "Crear cuenta" },
+  recover: { title: "Recupera tu contraseña", submit: "Enviar enlace" },
+};
 
-export function LoginScreen({ onSignIn, onGoogle, initialError = "", notice }: LoginScreenProps) {
+const INTRO = {
+  "sign-in": "Tus cursos, clases y registros quedan asociados a tu cuenta.",
+  "sign-up": "Podrás crear tu primer curso apenas confirmes tu correo.",
+  recover: "Te enviaremos un enlace para elegir una contraseña nueva.",
+} satisfies Record<LoginMode, string>;
+
+export function LoginScreen(props: LoginScreenProps) {
+  const { onSignIn, onSignUp, onRecover, onResend, onGoogle, initialMode = "sign-in", initialError = "", notice } = props;
+  // El modo pedido puede no estar disponible: se muestra el ingreso.
+  const [chosenMode, setMode] = useState<LoginMode>(initialMode);
+  const mode = chosenMode === "sign-up" && !onSignUp ? "sign-in" : chosenMode;
+  const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState(initialError);
   const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState<"sign-up" | "recover" | null>(null);
+  const [resent, setResent] = useState(false);
+
+  function changeMode(next: LoginMode) {
+    setMode(next);
+    setError("");
+    setSent(null);
+    setPassword("");
+  }
+
+  async function run(task: () => Promise<string | null>) {
+    setBusy(true);
+    setError("");
+    const message = await task();
+    setBusy(false);
+    if (message) setError(message);
+    return !message;
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setBusy(true);
-    setError("");
-    const message = await onSignIn(email.trim(), password);
-    setBusy(false);
-    if (message) setError(message);
+    const address = email.trim();
+    if (mode === "sign-in") {
+      await run(() => onSignIn(address, password));
+      return;
+    }
+    if (mode === "sign-up" && onSignUp) {
+      const problem = passwordProblem(password);
+      if (problem) {
+        setError(problem);
+        return;
+      }
+      if (await run(() => onSignUp({ fullName: fullName.trim(), email: address, password }))) setSent("sign-up");
+      return;
+    }
+    if (await run(() => onRecover(address))) setSent("recover");
   }
+
+  const errorBanner = error
+    ? <div className="error-banner" role="alert"><AlertTriangle size={17} /> {error}</div>
+    : null;
+
+  if (sent) {
+    return (
+      <div className="loading-screen login-screen">
+        <section className="card login-card form-stack" role="status">
+          <BrandLockup />
+          <div className="login-sent">
+            <MailCheck size={30} />
+            <h1>Revisa tu correo</h1>
+            <p>
+              {sent === "sign-up"
+                ? <>Enviamos un enlace a <strong>{email.trim()}</strong> para confirmar tu cuenta.</>
+                : <>Si <strong>{email.trim()}</strong> tiene una cuenta, recibirá un enlace. Ábrelo en este mismo navegador.</>}
+            </p>
+            <p className="login-note">
+              {sent === "sign-up"
+                ? "Si ya tenías una cuenta con este correo, no recibirás nada: ingresa o recupera tu contraseña."
+                : "Puede tardar unos minutos. Revisa también la carpeta de spam."}
+            </p>
+          </div>
+          {errorBanner}
+          {sent === "sign-up" ? (
+            <button
+              type="button"
+              className="secondary-button wide"
+              disabled={busy || resent}
+              onClick={() => void run(() => onResend(email.trim())).then((ok) => ok && setResent(true))}
+            >
+              <Send size={17} /> {resent ? "Correo reenviado" : "Reenviar correo"}
+            </button>
+          ) : null}
+          <button type="button" className="ghost-button wide" onClick={() => changeMode("sign-in")}>
+            <ArrowLeft size={17} /> Volver a ingresar
+          </button>
+        </section>
+      </div>
+    );
+  }
+
+  const SubmitIcon = mode === "sign-in" ? LogIn : mode === "sign-up" ? UserPlus : Send;
 
   return (
     <div className="loading-screen login-screen">
       <form className="card login-card form-stack" onSubmit={(event) => void submit(event)}>
         <BrandLockup />
-        <div>
-          <h1>Ingresar</h1>
-          <p>
-            {onGoogle
-              ? "Entra con tu cuenta de Google y crea tus cursos, o usa la cuenta que te entregó tu establecimiento."
-              : "Usa la cuenta que te entregó tu establecimiento. Tus clases y registros quedan asociados a ella."}
-          </p>
-        </div>
-        {onGoogle ? (
-          <>
-            <button
-              type="button"
-              className="secondary-button wide google-button"
-              disabled={busy}
-              onClick={() => {
-                setBusy(true);
-                setError("");
-                void onGoogle().then((message) => {
-                  // Si no hay error, el navegador ya va camino a Google.
-                  if (message) {
-                    setError(message);
-                    setBusy(false);
-                  }
-                });
-              }}
-            >
-              <GoogleMark /> Continuar con Google
+        {onSignUp && mode !== "recover" ? (
+          <div className="login-tabs" role="group" aria-label="Ingresar o crear una cuenta">
+            <button type="button" className={mode === "sign-in" ? "active" : ""} aria-pressed={mode === "sign-in"} onClick={() => changeMode("sign-in")}>
+              Ingresar
             </button>
-            <div className="login-divider"><span>o con correo y contraseña</span></div>
-          </>
+            <button type="button" className={mode === "sign-up" ? "active" : ""} aria-pressed={mode === "sign-up"} onClick={() => changeMode("sign-up")}>
+              Crear cuenta
+            </button>
+          </div>
+        ) : null}
+        <div>
+          <h1>{COPY[mode].title}</h1>
+          <p>{INTRO[mode]}</p>
+        </div>
+        {onGoogle && mode !== "recover" ? (
+          <GoogleButton
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              setError("");
+              void onGoogle().then((message) => {
+                if (!message) return;
+                setError(message);
+                setBusy(false);
+              });
+            }}
+          />
+        ) : null}
+        {mode === "sign-up" ? (
+          <div className="field">
+            <label htmlFor="sign-up-name"><span>Tu nombre</span></label>
+            <input
+              id="sign-up-name"
+              aria-describedby="sign-up-name-hint"
+              autoComplete="name"
+              required
+              maxLength={200}
+              value={fullName}
+              onChange={(event) => setFullName(event.target.value)}
+            />
+            <small id="sign-up-name-hint" className="field-hint">Aparecerá en tus informes. Puedes cambiarlo después.</small>
+          </div>
         ) : null}
         <label>
           <span>Correo</span>
@@ -84,24 +185,33 @@ export function LoginScreen({ onSignIn, onGoogle, initialError = "", notice }: L
             onChange={(event) => setEmail(event.target.value)}
           />
         </label>
-        <label>
-          <span>Contraseña</span>
-          <input
-            type="password"
-            autoComplete="current-password"
-            required
+        {mode !== "recover" ? (
+          <PasswordField
+            label="Contraseña"
             value={password}
-            onChange={(event) => setPassword(event.target.value)}
+            onChange={setPassword}
+            autoComplete={mode === "sign-up" ? "new-password" : "current-password"}
+            hint={mode === "sign-up" ? `Al menos ${MIN_PASSWORD_LENGTH} caracteres.` : undefined}
           />
-        </label>
-        {error ? (
-          <div className="error-banner" role="alert"><AlertTriangle size={17} /> {error}</div>
         ) : null}
+        {errorBanner}
         <button className="primary-button wide" disabled={busy}>
-          {busy ? <LoaderCircle className="spin" size={18} /> : <LogIn size={18} />}
-          Ingresar
+          {busy ? <LoaderCircle className="spin" size={18} /> : <SubmitIcon size={18} />}
+          {COPY[mode].submit}
         </button>
-        <p className="login-note">¿Olvidaste tu contraseña? Pide a administración que la restablezca.</p>
+        {mode === "sign-in" ? (
+          <button type="button" className="link-button" onClick={() => changeMode("recover")}>
+            Olvidé mi contraseña
+          </button>
+        ) : null}
+        {mode === "recover" ? (
+          <button type="button" className="ghost-button wide" onClick={() => changeMode("sign-in")}>
+            <ArrowLeft size={17} /> Volver a ingresar
+          </button>
+        ) : null}
+        {mode === "sign-up" ? (
+          <p className="login-note">No registres diagnósticos ni antecedentes personales de tus estudiantes.</p>
+        ) : null}
       </form>
       {notice}
     </div>

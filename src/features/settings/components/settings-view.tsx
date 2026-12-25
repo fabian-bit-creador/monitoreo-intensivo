@@ -20,6 +20,7 @@ export type RemoteSettings = {
   account: RemoteAccount;
   onSignOut: () => void;
   onUpdateName: (fullName: string) => Promise<boolean>;
+  onChangePassword: (password: string) => Promise<string | null>;
 };
 
 type SettingsViewProps = {
@@ -64,6 +65,7 @@ export function SettingsView({
               busy={backup.busy}
               onUpdateName={remote.onUpdateName}
               onSignOut={remote.onSignOut}
+              onChangePassword={remote.onChangePassword}
             />
           ) : null}
 

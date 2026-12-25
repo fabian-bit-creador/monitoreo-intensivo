@@ -15,6 +15,8 @@ type RosterPreviewProps = {
   sheetIndex: number;
   onSheetChange: (index: number) => void;
   target: ImportTarget;
+  /** Cantidad que el docente escribió en el paso 1, o null si no la cambió. */
+  expectedCount: number | null;
   onTargetChange: (target: ImportTarget) => void;
   suggestedCourseName: string;
   busy: boolean;
@@ -43,6 +45,7 @@ export function RosterPreview(props: RosterPreviewProps) {
     onSheetChange,
     target,
     onTargetChange,
+  expectedCount,
     suggestedCourseName,
     busy,
     error,
@@ -117,19 +120,18 @@ export function RosterPreview(props: RosterPreviewProps) {
       {result.ok ? (
         <fieldset className="import-target">
           <legend>¿Dónde se carga?</legend>
-          <label className={`target-option ${target.mode === "update" ? "selected" : ""}`}>
+          {data.courses.length ? <label className={`target-option ${target.mode === "update" ? "selected" : ""}`}>
             <input
               type="radio"
               name="import-target"
               checked={target.mode === "update"}
-              disabled={!data.courses.length}
               onChange={() => onTargetChange({ mode: "update", courseId: data.courses[0]?.id ?? "" })}
             />
             <span>
               <strong>Actualizar la nómina de un curso</strong>
               <small>Conserva a cada estudiante con sus registros y su puesto.</small>
             </span>
-          </label>
+          </label> : null}
           {target.mode === "update" ? (
             <select
               aria-label="Curso a actualizar"
@@ -160,6 +162,13 @@ export function RosterPreview(props: RosterPreviewProps) {
             />
           ) : null}
         </fieldset>
+      ) : null}
+
+      {result.ok && target.mode === "new" && expectedCount !== null && expectedCount !== entries.length ? (
+        <div className="form-help warning">
+          <AlertTriangle size={17} />
+          <p>Indicaste {expectedCount} estudiantes y la lista trae {entries.length}. Si está completa, continúa: se usará la lista.</p>
+        </div>
       ) : null}
 
       {sameName ? (

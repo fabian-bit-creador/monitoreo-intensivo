@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
+  StaleViewError,
   StorageWriteError,
   SyncError,
   type BlockedReason,
@@ -28,6 +29,11 @@ export type PersistenceStatus = {
 
 export type BlockedStorage = { reason: BlockedReason; raw: string };
 
+/** Resultado de un guardado que no bloquea la pantalla. */
+export type SaveResult<C extends MonitoringCommand> =
+  | { ok: true; result: CommandResult<C> | null }
+  | { ok: false; message: string };
+
 export type StoreRepository = MonitoringRepository & Partial<LocalBackupStore>;
 
 export function useMonitoringStore(createRepository: () => StoreRepository) {
@@ -42,6 +48,9 @@ export function useMonitoringStore(createRepository: () => StoreRepository) {
     state: "saved",
     savedAt: null,
   });
+  // Aviso informativo, distinto de un error: «guardado, falta actualizar la
+  // pantalla». Se retira solo cuando llegan los datos releídos.
+  const [notice, setNotice] = useState("");
 
   const showLoaded = useCallback((result: LoadResult) => {
     if (result.status === "blocked") {
@@ -49,6 +58,7 @@ export function useMonitoringStore(createRepository: () => StoreRepository) {
       return;
     }
     setBlocked(null);
+    setNotice("");
     setData(result.state);
     setAccount(repository.getAccount?.() ?? null);
     setPersistence({ mode: repository.kind, state: result.savedAt ? "saved" : "error", savedAt: result.savedAt });
@@ -86,9 +96,16 @@ export function useMonitoringStore(createRepository: () => StoreRepository) {
     setPersistence((current) => (
       current.state === "saving" ? current : { ...current, state: "saved", savedAt: result.savedAt }
     ));
+    setNotice("");
   }), [repository]);
 
   const fail = useCallback((caught: unknown, fallback: string) => {
+    // El servidor confirmó: no es un error, solo falta mostrar el cambio.
+    if (caught instanceof StaleViewError) {
+      setNotice(caught.message);
+      setPersistence((current) => ({ ...current, state: "saved", savedAt: new Date().toISOString() }));
+      return;
+    }
     setError(caught instanceof Error ? caught.message : fallback);
     // Una regla rechazada no es una falla de guardado: lo confirmado sigue igual.
     const failedToPersist = caught instanceof StorageWriteError || caught instanceof SyncError;
@@ -98,8 +115,14 @@ export function useMonitoringStore(createRepository: () => StoreRepository) {
     }));
   }, []);
 
+  /**
+   * `onStaleSave`: el servidor confirmó, pero la pantalla todavía no muestra el
+   * cambio. Sirve para cerrar lo que se cierra al guardar (por ejemplo, la
+   * hoja de registro); el resultado sigue siendo null.
+   */
   const execute = useCallback(async <C extends MonitoringCommand>(
     command: C,
+    options: { onStaleSave?: () => void } = {},
   ): Promise<CommandResult<C> | null> => {
     setBusy(true);
     if (repository.kind === "remote") setPersistence((current) => ({ ...current, state: "saving" }));
@@ -109,14 +132,35 @@ export function useMonitoringStore(createRepository: () => StoreRepository) {
       setAccount(repository.getAccount?.() ?? null);
       setPersistence({ mode: repository.kind, state: "saved", savedAt: new Date().toISOString() });
       setError("");
+      setNotice("");
       return result;
     } catch (caught) {
       fail(caught, "No fue posible guardar el cambio.");
+      if (caught instanceof StaleViewError) options.onStaleSave?.();
       return null;
     } finally {
       setBusy(false);
     }
   }, [fail, repository]);
+
+  /**
+   * Guarda sin bloquear: el registro rápido envía varios a la vez y muestra el
+   * estado de cada uno. Quien llama decide qué hacer si falla.
+   */
+  const save = useCallback(async <C extends MonitoringCommand>(command: C): Promise<SaveResult<C>> => {
+    try {
+      const result = await repository.execute(command);
+      setData(result.state);
+      setPersistence((current) => ({ ...current, state: "saved", savedAt: new Date().toISOString() }));
+      return { ok: true, result };
+    } catch (caught) {
+      if (caught instanceof StaleViewError) {
+        setNotice(caught.message);
+        return { ok: true, result: null };
+      }
+      return { ok: false, message: caught instanceof Error ? caught.message : "No fue posible guardar el cambio." };
+    }
+  }, [repository]);
 
   /** Para operaciones propias de un repositorio, como importar al servidor. */
   const run = useCallback(async <T>(task: () => Promise<T>, fallback: string): Promise<T | null> => {
@@ -188,11 +232,14 @@ export function useMonitoringStore(createRepository: () => StoreRepository) {
     localBackup: Boolean(repository.replaceState),
     reload,
     execute,
+    save,
     run,
     restore,
     resetToDemo,
     listSavedCopies,
     deleteSavedCopy,
     setError,
+    notice,
+    setNotice,
   };
 }

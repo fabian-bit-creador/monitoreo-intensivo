@@ -95,7 +95,7 @@ export function createSession(
 export function addObservation(
   current: MonitoringState,
   input: AddObservationInput,
-): StateResult {
+): StateResult & { observationId: number } {
   const state = structuredClone(current);
   const session = state.sessions.find((item) => item.id === input.sessionId);
   const student = state.students.find((item) => item.id === input.studentId);
@@ -134,6 +134,22 @@ export function addObservation(
 
   presence.present = true;
 
+  return { state, observationId };
+}
+
+/**
+ * Deshace un registro de una clase en curso: el estudiante vuelve a la
+ * observación anterior, si la tenía. En la nube, la fila se conserva anulada.
+ */
+export function voidObservation(current: MonitoringState, observationId: number): StateResult {
+  const state = structuredClone(current);
+  const observation = state.observations.find((item) => item.id === observationId);
+  if (!observation) throw new Error("Ese registro ya no está.");
+  const session = state.sessions.find((item) => item.id === observation.sessionId);
+  if (!session || session.status !== "active") {
+    throw new Error("Solo se puede deshacer en una clase en curso.");
+  }
+  state.observations = state.observations.filter((item) => item.id !== observationId);
   return { state };
 }
 

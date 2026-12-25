@@ -14,6 +14,7 @@ import {
   setFocusStudents,
   updateCourseDetails,
   updateRoomLayout,
+  voidObservation,
   type CreateSessionInput,
 } from "./monitoring-service";
 import { applyCommand } from "./commands";
@@ -283,6 +284,28 @@ describe("addObservation", () => {
     addObservation(state, { sessionId, studentId: "a", round: 1, code: "R", progress: 70 });
 
     expect(state).toEqual(before);
+  });
+});
+
+describe("voidObservation", () => {
+  it("deshace solo ese registro y el estudiante vuelve al anterior", () => {
+    const { state, sessionId } = withActiveSession();
+    const first = addObservation(state, { sessionId, studentId: "a", round: 1, code: "I" });
+    const second = addObservation(first.state, { sessionId, studentId: "a", round: 1, code: "C" });
+
+    const undone = voidObservation(second.state, second.observationId);
+
+    expect(metricsForSession(undone.state, undone.state.sessions.find((item) => item.id === sessionId)!).latest.get("a")).toMatchObject({ code: "I" });
+    expect(second.state.observations).toHaveLength(2);
+    expect(() => voidObservation(undone.state, second.observationId)).toThrow("ya no está");
+  });
+
+  it("no cambia una clase cerrada", () => {
+    const { state, sessionId } = withActiveSession();
+    const saved = addObservation(state, { sessionId, studentId: "a", round: 1, code: "C" });
+    const closed = setSessionStatus(saved.state, sessionId, "closed").state;
+
+    expect(() => voidObservation(closed, saved.observationId)).toThrow("clase en curso");
   });
 });
 

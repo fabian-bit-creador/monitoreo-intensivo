@@ -1,6 +1,7 @@
 import { BookOpen, DoorOpen, Move, Plus, X } from "lucide-react";
 import { WORKSHOP_ROOM_TEMPLATE_ID } from "@/config/app";
 import { StudentCard } from "@/features/students/components/student-card";
+import type { PendingStatus } from "@/features/monitoring/hooks/use-quick-record";
 import type {
   Observation,
   RoomSlot,
@@ -16,6 +17,8 @@ type ClassroomMapProps = {
   seatAssignments: SeatAssignment[];
   latest: Map<string, Observation>;
   presenceMap: Map<string, boolean>;
+  /** Registros rápidos en camino o sin guardar, por estudiante. */
+  pending: Map<string, PendingStatus>;
   onSelect: (student: Student) => void;
   movingStudent: Student | null;
   onEmpty: (row: number | null, col: number | null) => void;
@@ -30,6 +33,7 @@ export function ClassroomMap(props: ClassroomMapProps) {
     seatAssignments,
     latest,
     presenceMap,
+    pending,
     onSelect,
     movingStudent,
     onEmpty,
@@ -114,6 +118,7 @@ export function ClassroomMap(props: ClassroomMapProps) {
                     student={student}
                     observation={latest.get(student.id)}
                     absent={presenceMap.get(student.id) === false}
+                    pending={pending.get(student.id)}
                     selected={movingStudent?.id === student.id}
                     onClick={() => onSelect(student)}
                   />
@@ -154,6 +159,7 @@ export function ClassroomMap(props: ClassroomMapProps) {
                 student={student}
                 observation={latest.get(student.id)}
                 absent={presenceMap.get(student.id) === false}
+                pending={pending.get(student.id)}
                 selected={movingStudent?.id === student.id}
                 onClick={() => onSelect(student)}
                 compact

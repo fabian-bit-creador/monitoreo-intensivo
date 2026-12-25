@@ -21,7 +21,8 @@ import type {
   RosterEntry,
   Student,
 } from "@/types/monitoring";
-import { useMonitoringStore, type StoreRepository } from "./use-monitoring-store";
+import { useMonitoringStore, type PersistenceStatus, type StoreRepository } from "./use-monitoring-store";
+import { useQuickRecord } from "./use-quick-record";
 import { SupabaseMonitoringRepository } from "../repositories/supabase-monitoring-repository";
 import { backupFileName, createBackup } from "../lib/backup";
 import type { CreateSessionInput } from "../lib/monitoring-service";
@@ -62,16 +63,19 @@ export function useMonitoringController(createRepository: () => StoreRepository)
     blocked,
     error,
     busy,
-    persistence,
+    persistence: storedPersistence,
     localBackup,
     reload,
     execute,
+    save,
     run,
     restore,
     resetToDemo,
     listSavedCopies,
     deleteSavedCopy,
     setError,
+    notice,
+    setNotice,
   } = useMonitoringStore(createRepository);
   const [view, setView] = useState<AppView>("monitor");
   const [courseChoice, setCourseId] = useState(DEMO_COURSE_ID);
@@ -169,6 +173,22 @@ export function useMonitoringController(createRepository: () => StoreRepository)
   );
   const activeLatest = metrics?.latest ?? new Map<string, Observation>();
 
+  const quick = useQuickRecord({
+    save,
+    session: activeSession,
+    metrics,
+    round,
+    canUndo: account?.supportsUndo ?? true,
+    notify: setToast,
+    onError: setError,
+  });
+  // «Sincronizado» solo si no queda ningún registro rápido en camino o sin guardar.
+  const persistence: PersistenceStatus = quick.failed.length
+    ? { ...storedPersistence, state: "error" }
+    : quick.savingCount && storedPersistence.mode === "remote"
+      ? { ...storedPersistence, state: "saving" }
+      : storedPersistence;
+
   function chooseTeacher(nextTeacherId: string) {
     if (!data) return;
     const nextSession = preferredSession(data.sessions, courseId, nextTeacherId);
@@ -204,7 +224,8 @@ export function useMonitoringController(createRepository: () => StoreRepository)
   }
 
   async function createNewSession(input: CreateSessionInput) {
-    const result = await execute({ type: "createSession", input });
+    // Si el servidor confirmó sin poder releer, la clase aparece al actualizarse.
+    const result = await execute({ type: "createSession", input }, { onStaleSave: () => setShowSessionForm(false) });
     if (!result) return;
     setActiveSessionId(result.sessionId);
     setSelectedTemplateId(input.roomTemplateId);
@@ -226,6 +247,12 @@ export function useMonitoringController(createRepository: () => StoreRepository)
         code,
         progress,
         note,
+      },
+    }, {
+      // Guardado en el servidor: la hoja se cierra igual que al confirmar.
+      onStaleSave: () => {
+        setSelectedStudent(null);
+        setNote("");
       },
     });
     if (!result) return;
@@ -291,6 +318,10 @@ export function useMonitoringController(createRepository: () => StoreRepository)
       setToast("Reabre la sesión para seguir registrando");
       return;
     }
+    if (quick.enabled) {
+      quick.apply([student]);
+      return;
+    }
     const existing = metrics?.latest.get(student.id);
     setNote(existing?.note ?? "");
     setError("");
@@ -299,12 +330,17 @@ export function useMonitoringController(createRepository: () => StoreRepository)
 
   async function closeSession() {
     if (!activeSession) return;
+    if (quick.failed.some((task) => task.sessionId === activeSession.id)) {
+      setError("Quedan registros sin guardar. Reinténtalos o descártalos antes de finalizar.");
+      return;
+    }
     const result = await execute({
       type: "setSessionStatus",
       sessionId: activeSession.id,
       status: "closed",
     });
     if (!result) return;
+    quick.setEnabled(false);
     setView("report");
     setToast("Sesión cerrada e informe actualizado");
   }
@@ -522,19 +558,6 @@ export function useMonitoringController(createRepository: () => StoreRepository)
       : "No quedan estudiantes sin puesto o no hay puestos libres");
   }
 
-  async function importToServer(schoolId: string, state: MonitoringState, teacherMap: Record<string, string>) {
-    if (!(repository instanceof SupabaseMonitoringRepository)) return null;
-    const result = await run(
-      () => repository.importLegacyState(schoolId, state, teacherMap),
-      "No fue posible importar los datos al servidor.",
-    );
-    if (!result) return null;
-    setActiveSessionId(null);
-    setView("monitor");
-    setToast(`Importado: ${result.courses} cursos, ${result.students} estudiantes, ${result.sessions} clases y ${result.observations} observaciones`);
-    return result;
-  }
-
   async function updateProfileName(fullName: string) {
     if (!(repository instanceof SupabaseMonitoringRepository)) return false;
     const done = await run(() => repository.updateProfileName(fullName), "No fue posible guardar tu nombre.");
@@ -543,6 +566,7 @@ export function useMonitoringController(createRepository: () => StoreRepository)
   }
 
   function toggleReorganizing(value: boolean) {
+    if (value) quick.setEnabled(false);
     setReorganizing(value);
     setMovingStudent(null);
   }
@@ -552,6 +576,8 @@ export function useMonitoringController(createRepository: () => StoreRepository)
     account,
     blocked,
     error,
+    notice,
+    setNotice,
     busy,
     persistence,
     localBackup,
@@ -593,6 +619,7 @@ export function useMonitoringController(createRepository: () => StoreRepository)
     reorganizing,
     movingStudent,
     toast,
+    quick,
     chooseTeacher,
     chooseCourse,
     openSessionForm,
@@ -623,7 +650,6 @@ export function useMonitoringController(createRepository: () => StoreRepository)
     createRoom,
     updateRoom,
     selectRoomTemplate,
-    importToServer,
     updateProfileName,
   };
 }

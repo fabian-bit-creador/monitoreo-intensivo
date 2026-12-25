@@ -20,9 +20,12 @@ Incluye:
 - dos plantillas de espacio: sala habitual y taller empresarial;
 - tres recorridos por sesión;
 - registro I, R y C, porcentaje y observación breve;
+- registro rápido: se elige un estado y se toca a cada estudiante, con «Deshacer» y reintento si falla la red;
 - asistencia y movimiento/intercambio de puestos;
 - resumen en vivo;
 - informe automático, tendencias y priorización;
+- informe del curso: indicadores del período, logro por criterio de éxito, trayectoria y estudiantes que requieren apoyo;
+- creación de cuenta y recuperación de contraseña (modo Supabase);
 - cursos e historial privados para cada cuenta docente;
 - estudiantes foco identificados con una estrella y fotografiados por clase;
 - importación de nómina desde Excel o CSV;
@@ -30,7 +33,7 @@ Incluye:
 - navegación responsive para computador y celular;
 - persistencia local en el navegador.
 
-El modo local sigue disponible para demostración. El modo Supabase incluye autenticación y persistencia permanente; pagos, inteligencia artificial y nuevas analíticas quedan fuera del alcance actual.
+El modo local sigue disponible para demostración. El modo Supabase incluye autenticación y persistencia permanente; pagos e inteligencia artificial quedan fuera del alcance actual.
 
 ## Tecnologías
 

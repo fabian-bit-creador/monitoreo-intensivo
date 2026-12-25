@@ -18,6 +18,7 @@ import {
   setCourseArchived,
   setFocusStudents,
   updateCourseDetails,
+  voidObservation,
   type AddObservationInput,
   type CreateSessionInput,
 } from "./monitoring-service";
@@ -30,6 +31,7 @@ import {
 export type MonitoringCommand =
   | { type: "createSession"; input: CreateSessionInput }
   | { type: "addObservation"; input: AddObservationInput }
+  | { type: "voidObservation"; observationId: number }
   | { type: "setPresence"; sessionId: number; studentId: string; present: boolean }
   | { type: "setSessionStatus"; sessionId: number; status: SessionStatus }
   | {
@@ -58,7 +60,8 @@ export type MonitoringCommand =
 
 type CommandOutputs = {
   createSession: { sessionId: number };
-  addObservation: object;
+  addObservation: { observationId: number };
+  voidObservation: object;
   setPresence: object;
   setSessionStatus: object;
   moveStudent: object;
@@ -81,6 +84,8 @@ function run(state: MonitoringState, command: MonitoringCommand): CommandResult 
       return createSession(state, command.input);
     case "addObservation":
       return addObservation(state, command.input);
+    case "voidObservation":
+      return voidObservation(state, command.observationId);
     case "setPresence":
       return setPresence(state, command.sessionId, command.studentId, command.present);
     case "setSessionStatus":

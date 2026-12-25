@@ -75,6 +75,9 @@ function suggestTarget(
     : { mode: "new", courseName: suggestedCourseName };
 }
 
+/** Cantidad propuesta para la plantilla; no es una expectativa del docente. */
+const DEFAULT_COUNT = 30;
+
 /**
  * Crear un curso o actualizar una nómina. Los estudiantes se escriben o se
  * pegan, o vienen de un Excel; ambos pasan por la misma revisión. Un curso
@@ -99,7 +102,7 @@ export function ImportCourseModal(props: ImportCourseModalProps) {
   const [initialDraft] = useState(() => loadCourseSetupDraft() ?? {
     courseName: suggestedCourseName,
     academicYear: new Date().getFullYear(),
-    expectedCount: 30,
+    expectedCount: DEFAULT_COUNT,
     focusCount: 0,
   });
   const [courseName, setCourseName] = useState(initialDraft.courseName);
@@ -107,7 +110,6 @@ export function ImportCourseModal(props: ImportCourseModalProps) {
   const [expectedCount, setExpectedCount] = useState(initialDraft.expectedCount);
   const [focusCount, setFocusCount] = useState(initialDraft.focusCount);
   const [focusNumbers, setFocusNumbers] = useState<number[]>([]);
-  const [validationError, setValidationError] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [target, setTarget] = useState<ImportTarget>({ mode: "new", courseName: suggestedCourseName });
   const [pending, setPending] = useState<RosterEntry[] | null>(null);
@@ -165,11 +167,9 @@ export function ImportCourseModal(props: ImportCourseModalProps) {
 
   async function confirm(entries: RosterEntry[]) {
     if (target.mode === "new") {
-      if (entries.length !== expectedCount) {
-        setValidationError(`La plantilla indica ${expectedCount} estudiantes y se detectaron ${entries.length}. Corrige la nómina o ajusta la cantidad esperada.`);
-        return;
-      }
-      setValidationError("");
+      // La lista manda sobre la cantidad escrita en el paso 1.
+      setExpectedCount(entries.length);
+      setFocusCount((count) => Math.min(count, entries.length));
       // Un curso nuevo sigue con su sala.
       setPending(entries);
       setRoom(initialRoomDraft(entries.length));
@@ -273,7 +273,8 @@ export function ImportCourseModal(props: ImportCourseModalProps) {
           onTargetChange={setTarget}
           suggestedCourseName={suggestedCourseName}
           busy={busy}
-          error={validationError || (attempted ? error : "")}
+          error={attempted ? error : ""}
+          expectedCount={expectedCount === DEFAULT_COUNT ? null : expectedCount}
           onBack={() => setPreview(null)}
           onConfirm={(entries) => void confirm(entries)}
           backLabel={preview.source === "text" ? "Editar la lista" : "Elegir otro archivo"}

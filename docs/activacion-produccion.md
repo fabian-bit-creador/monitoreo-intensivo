@@ -54,14 +54,42 @@ Vercel, si existe) y redesplegar. La app vuelve al modo local con los datos loca
 | Requisito | ¿Para qué? | ¿Necesario? |
 |---|---|---|
 | Site URL y Redirect URLs en el proyecto de producción | Enlaces y redirecciones de Auth hacia el dominio correcto | Sí |
-| Proveedor Google (cliente OAuth de Google) | Solo si se ofrece «Continuar con Google»; además permite que un docente cree su cuenta solo | Solo si se elige ese ingreso. Sin Google, las cuentas se crean en el panel (Authentication → Add user → Auto Confirm) |
+| Proveedor Google (cliente OAuth de Google) | Solo si se ofrece «Continuar con Google»; además permite que un docente cree su cuenta solo | Solo si se elige ese ingreso. Sin Google ni correo propio, las cuentas se crean en el panel (Authentication → Add user → Auto Confirm) |
 | Secrets de GitHub (`SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, variable `SUPABASE_PROJECT_REF`) | Aplicar **futuras** migraciones con el flujo «Migraciones de Supabase», sin pegar SQL | No para usar la app. Sirven para mantener al día el piloto y producción |
+
+## Que cada docente cree su propia cuenta
+
+La app ofrece «Crear cuenta» y «Olvidé mi contraseña» (ADR 0007). El servidor de producción ya acepta
+registros con correo confirmado, pero **sin correo propio Supabase solo escribe a los miembros del
+equipo del proyecto**: un docente nuevo no recibiría el enlace. Hace falta una de estas dos opciones
+en el proyecto `kuqrulqfmpchmmjfellf`:
+
+| Opción | Dónde | Qué se necesita |
+|---|---|---|
+| Correo propio (SMTP) | Authentication → Emails → SMTP Settings | Un servicio de envío y un dominio verificado. Después, subir el límite por hora en Rate Limits |
+| Google | Authentication → Providers → Google | Un cliente OAuth. El botón aparece solo al activarlo |
+
+En ambos casos, en Authentication → URL Configuration:
+
+- **Site URL:** `https://monitoreo-intensivo.vercel.app`
+- **Redirect URLs:** `https://monitoreo-intensivo.vercel.app/**`
+
+No conviene apagar «Confirm email»: cualquiera podría crear una cuenta con el correo de otra persona.
+Si se desactiva el registro (`Allow new users to sign up`), la app oculta «Crear cuenta» sola.
+
+Para invitar, basta compartir `https://monitoreo-intensivo.vercel.app/?crear-cuenta`.
+
+### Migración de esta entrega
+
+`20261225100000_anular_registro.sql` agrega `voided_at` a las observaciones y la función
+`void_observation`. Es opcional para publicar: **sin ella la app funciona igual y solo oculta
+«Deshacer»**. No borra ni modifica registros existentes.
 
 ## Protección de contraseñas (plan Free)
 
 En Authentication → Providers → Email de cada proyecto:
 
-- **Largo mínimo:** el valor por defecto es 6; se recomienda 10 o más.
+- **Largo mínimo:** el valor por defecto es 6. La app pide 10; conviene igualarlo aquí.
 - **Caracteres obligatorios:** letras y dígitos, o además mayúsculas, minúsculas y símbolos.
 - **Contraseñas filtradas (HaveIBeenPwned):** solo en el plan Pro o superior. No está disponible en
   la organización del piloto (Free). El plan del proyecto de producción depende de su cuenta.

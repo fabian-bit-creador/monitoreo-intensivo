@@ -38,6 +38,7 @@ import {
   SupabaseMonitoringRepository,
   type LocalDataSnapshot,
 } from "@/features/monitoring/repositories";
+import { ReportSection } from "@/features/reports/components/report-section";
 import { ReportView } from "@/features/reports/components/report-view";
 import { LocalDataNotice } from "@/features/settings/components/local-data-notice";
 import { SettingsView } from "@/features/settings/components/settings-view";
@@ -324,19 +325,27 @@ function MonitoringWorkspace({ session, createRepository, localData = null }: Mo
             <PendingCourseState course={course} onImport={() => setShowImport(true)} />
           ) : null}
           {displayedView === "report" && courseReady ? (
-            <ReportView
+            <ReportSection
               data={data}
               course={course}
-              teacher={selectedTeacher}
-              roomTemplate={activeRoomTemplate}
-              session={activeSession}
-              metrics={metrics}
-              onStart={openSessionForm}
-              onExcel={() => void exportExcel()}
-              onPdf={() => void exportPdf()}
-              onReopen={() => void reopenSession()}
-              storageLabel={persistence.mode === "remote" ? "Sincronizado" : "Guardado local"}
-            />
+              teacherId={selectedTeacherId}
+              onOpenSession={openHistorySession}
+              onError={setError}
+            >
+              <ReportView
+                data={data}
+                course={course}
+                teacher={selectedTeacher}
+                roomTemplate={activeRoomTemplate}
+                session={activeSession}
+                metrics={metrics}
+                onStart={openSessionForm}
+                onExcel={() => void exportExcel()}
+                onPdf={() => void exportPdf()}
+                onReopen={() => void reopenSession()}
+                storageLabel={persistence.mode === "remote" ? "Sincronizado" : "Guardado local"}
+              />
+            </ReportSection>
           ) : null}
 
           {displayedView === "history" && !courseReady ? (

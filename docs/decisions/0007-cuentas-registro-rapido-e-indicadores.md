@@ -76,7 +76,7 @@ docente confirme su cuenta se necesita **una** de estas dos opciones: un servici
 - **Estudiantes que requieren apoyo**, con el motivo a la vista. Reglas, en este orden:
   1. terminó en I en sus dos últimas clases observadas;
   2. ningún C en sus tres últimas clases observadas;
-  3. dos o más clases presentes seguidas sin ser observado;
+  3. presente sin ser observado en sus dos o más últimas clases;
   4. ausente en al menos la mitad de las clases del período, con tres clases o más.
 - Son reglas fijas y visibles, no una calificación ni una predicción. Con menos de dos clases
   cerradas la vista lo dice y no saca conclusiones.

@@ -30,6 +30,7 @@ import {
 } from "@/features/courses/lib/room-layouts";
 import { HistoryView } from "@/features/history/components/history-view";
 import { useBrowserLocalData } from "@/features/monitoring/hooks/use-browser-local-data";
+import { observedInRound, recentClassPlans } from "@/features/monitoring/lib/quick-record";
 import { useMonitoringController } from "@/features/monitoring/hooks/use-monitoring-controller";
 import type { StoreRepository } from "@/features/monitoring/hooks/use-monitoring-store";
 import {
@@ -44,6 +45,7 @@ import { StudentSheet } from "@/features/students/components/student-sheet";
 import { MonitorView } from "./monitor-view";
 import { SessionFormModal } from "./session-form-modal";
 import { StorageRecoveryScreen } from "./storage-recovery-screen";
+import { UnsavedRecords } from "./unsaved-records";
 import { getSupabaseClient, supabaseConfig } from "@/lib/supabase";
 
 /**
@@ -133,6 +135,7 @@ function MonitoringWorkspace({ session, createRepository, localData = null }: Mo
     reorganizing,
     movingStudent,
     toast,
+    quick,
     chooseCourse,
     openSessionForm,
     createNewSession,
@@ -258,6 +261,10 @@ function MonitoringWorkspace({ session, createRepository, localData = null }: Mo
             </div>
           ) : null}
 
+          {quick.failed.length ? (
+            <UnsavedRecords tasks={quick.failed} onRetry={quick.retry} onDiscard={quick.discard} />
+          ) : null}
+
           {displayedView === "monitor" && !courseReady ? (
             <PendingCourseState course={course} onImport={() => setShowImport(true)} />
           ) : null}
@@ -306,6 +313,10 @@ function MonitoringWorkspace({ session, createRepository, localData = null }: Mo
               onStart={openSessionForm}
               onClose={() => void closeSession()}
               busy={busy}
+              quick={quick}
+              observedInRound={activeSession && metrics
+                ? observedInRound(data.observations, activeSession.id, round, metrics.present)
+                : 0}
             />
           ) : null}
 
@@ -394,6 +405,7 @@ function MonitoringWorkspace({ session, createRepository, localData = null }: Mo
           teacherId={selectedTeacherId}
           selectedTemplateId={selectedTemplateId}
           roomTemplates={courseRoomTemplates}
+          recentPlans={recentClassPlans(data.sessions, courseId)}
           busy={busy}
           onSubmit={(input) => void createNewSession(input)}
           onClose={() => setShowSessionForm(false)}

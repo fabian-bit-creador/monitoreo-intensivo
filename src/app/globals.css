@@ -545,6 +545,45 @@ button:disabled { opacity: 0.55; cursor: not-allowed; transform: none !important
 .link-button { align-self: center; border: 0; padding: 6px; background: transparent; color: #17706c; font-size: 12px; font-weight: 700; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .mobile-nav, .mobile-only { display: none; }
 
+/* Registro rápido (ADR 0007). */
+/* clip recorta igual que hidden, pero permite que la barra quede fija al bajar. */
+@supports (overflow: clip) { .main-content { overflow: clip; } }
+.quick-bar { position: sticky; top: 80px; z-index: 20; display: flex; flex-direction: column; gap: 10px; padding: 11px 12px; margin-bottom: 14px; box-shadow: 0 10px 26px rgba(23, 55, 94, 0.13); }
+.quick-palette { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.quick-mark { min-height: 46px; padding: 0 4px; border: 1px solid var(--line); border-radius: 11px; background: #fff; font-size: 14px; font-weight: 800; white-space: nowrap; cursor: pointer; transition: transform var(--dur-press) var(--ease-out); }
+.quick-mark:active { transform: scale(0.97); }
+.quick-mark.mark-i { color: #815000; background: var(--i-soft); border-color: #efd08c; }
+.quick-mark.mark-r { color: #235a9e; background: var(--r-soft); border-color: #bcd0ef; }
+.quick-mark.mark-c { color: #126c4b; background: var(--c-soft); border-color: #afe0ca; }
+.quick-mark.mark-absent { color: #566176; background: #f0f2f5; border-color: #d5dbe4; }
+.quick-mark.active { border-color: var(--navy); box-shadow: 0 0 0 2px var(--navy); }
+.quick-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 42px; }
+.quick-status p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.quick-status strong { color: var(--navy); }
+.quick-saving { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; color: #17706c; font-weight: 700; }
+.quick-actions { display: flex; flex: 0 0 auto; gap: 8px; }
+.quick-actions button { min-height: 38px; padding: 0 12px; font-size: 13px; }
+.pending-label { display: inline-flex; align-items: center; gap: 4px; color: #17706c; font-weight: 700; }
+.pending-label.failed { color: #9d3131; }
+.unsaved-records { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; padding: 12px 14px; border: 1px solid #f4c7c7; border-radius: 13px; background: #fff0f0; color: #9d3131; }
+.unsaved-records > svg { flex: 0 0 auto; }
+.unsaved-records > div:nth-child(2) { flex: 1; min-width: 0; }
+.unsaved-records strong { font-size: 13px; }
+.unsaved-records p { margin: 3px 0 0; font-size: 12px; line-height: 1.5; }
+.unsaved-actions { display: flex; gap: 6px; }
+.unsaved-actions button { min-height: 38px; }
+@media (max-width: 680px) {
+  .quick-bar { top: 70px; gap: 8px; padding: 9px; }
+  .quick-palette { gap: 4px; }
+  .quick-mark { min-height: 44px; font-size: 12px; }
+  .quick-status { align-items: stretch; flex-direction: column; gap: 8px; min-height: 0; }
+  .quick-actions button { flex: 1; }
+  .move-button.quick-toggle { min-height: 42px; font-size: 13px; }
+  .unsaved-records { flex-wrap: wrap; }
+  .unsaved-actions { width: 100%; }
+  .unsaved-actions button { flex: 1; }
+}
+
 /* Nuevo curso y salas con forma (ADR 0004). */
 .course-sources { display: grid; gap: 14px; }
 .course-sources .import-panel { border: 1px solid var(--line); border-radius: 16px; padding: 18px 16px 16px; }

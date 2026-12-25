@@ -29,6 +29,11 @@ export type PersistenceStatus = {
 
 export type BlockedStorage = { reason: BlockedReason; raw: string };
 
+/** Resultado de un guardado que no bloquea la pantalla. */
+export type SaveResult<C extends MonitoringCommand> =
+  | { ok: true; result: CommandResult<C> | null }
+  | { ok: false; message: string };
+
 export type StoreRepository = MonitoringRepository & Partial<LocalBackupStore>;
 
 export function useMonitoringStore(createRepository: () => StoreRepository) {
@@ -138,6 +143,25 @@ export function useMonitoringStore(createRepository: () => StoreRepository) {
     }
   }, [fail, repository]);
 
+  /**
+   * Guarda sin bloquear: el registro rápido envía varios a la vez y muestra el
+   * estado de cada uno. Quien llama decide qué hacer si falla.
+   */
+  const save = useCallback(async <C extends MonitoringCommand>(command: C): Promise<SaveResult<C>> => {
+    try {
+      const result = await repository.execute(command);
+      setData(result.state);
+      setPersistence((current) => ({ ...current, state: "saved", savedAt: new Date().toISOString() }));
+      return { ok: true, result };
+    } catch (caught) {
+      if (caught instanceof StaleViewError) {
+        setNotice(caught.message);
+        return { ok: true, result: null };
+      }
+      return { ok: false, message: caught instanceof Error ? caught.message : "No fue posible guardar el cambio." };
+    }
+  }, [repository]);
+
   /** Para operaciones propias de un repositorio, como importar al servidor. */
   const run = useCallback(async <T>(task: () => Promise<T>, fallback: string): Promise<T | null> => {
     setBusy(true);
@@ -208,6 +232,7 @@ export function useMonitoringStore(createRepository: () => StoreRepository) {
     localBackup: Boolean(repository.replaceState),
     reload,
     execute,
+    save,
     run,
     restore,
     resetToDemo,

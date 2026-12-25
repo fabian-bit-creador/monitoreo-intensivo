@@ -21,7 +21,8 @@ import type {
   RosterEntry,
   Student,
 } from "@/types/monitoring";
-import { useMonitoringStore, type StoreRepository } from "./use-monitoring-store";
+import { useMonitoringStore, type PersistenceStatus, type StoreRepository } from "./use-monitoring-store";
+import { useQuickRecord } from "./use-quick-record";
 import { SupabaseMonitoringRepository } from "../repositories/supabase-monitoring-repository";
 import { backupFileName, createBackup } from "../lib/backup";
 import type { CreateSessionInput } from "../lib/monitoring-service";
@@ -62,10 +63,11 @@ export function useMonitoringController(createRepository: () => StoreRepository)
     blocked,
     error,
     busy,
-    persistence,
+    persistence: storedPersistence,
     localBackup,
     reload,
     execute,
+    save,
     run,
     restore,
     resetToDemo,
@@ -170,6 +172,22 @@ export function useMonitoringController(createRepository: () => StoreRepository)
     student.fullName.toLocaleLowerCase("es").includes(search.toLocaleLowerCase("es")),
   );
   const activeLatest = metrics?.latest ?? new Map<string, Observation>();
+
+  const quick = useQuickRecord({
+    save,
+    session: activeSession,
+    metrics,
+    round,
+    canUndo: account?.supportsUndo ?? true,
+    notify: setToast,
+    onError: setError,
+  });
+  // «Sincronizado» solo si no queda ningún registro rápido en camino o sin guardar.
+  const persistence: PersistenceStatus = quick.failed.length
+    ? { ...storedPersistence, state: "error" }
+    : quick.savingCount && storedPersistence.mode === "remote"
+      ? { ...storedPersistence, state: "saving" }
+      : storedPersistence;
 
   function chooseTeacher(nextTeacherId: string) {
     if (!data) return;
@@ -300,6 +318,10 @@ export function useMonitoringController(createRepository: () => StoreRepository)
       setToast("Reabre la sesión para seguir registrando");
       return;
     }
+    if (quick.enabled) {
+      quick.apply([student]);
+      return;
+    }
     const existing = metrics?.latest.get(student.id);
     setNote(existing?.note ?? "");
     setError("");
@@ -308,12 +330,17 @@ export function useMonitoringController(createRepository: () => StoreRepository)
 
   async function closeSession() {
     if (!activeSession) return;
+    if (quick.failed.some((task) => task.sessionId === activeSession.id)) {
+      setError("Quedan registros sin guardar. Reinténtalos o descártalos antes de finalizar.");
+      return;
+    }
     const result = await execute({
       type: "setSessionStatus",
       sessionId: activeSession.id,
       status: "closed",
     });
     if (!result) return;
+    quick.setEnabled(false);
     setView("report");
     setToast("Sesión cerrada e informe actualizado");
   }
@@ -539,6 +566,7 @@ export function useMonitoringController(createRepository: () => StoreRepository)
   }
 
   function toggleReorganizing(value: boolean) {
+    if (value) quick.setEnabled(false);
     setReorganizing(value);
     setMovingStudent(null);
   }
@@ -591,6 +619,7 @@ export function useMonitoringController(createRepository: () => StoreRepository)
     reorganizing,
     movingStudent,
     toast,
+    quick,
     chooseTeacher,
     chooseCourse,
     openSessionForm,

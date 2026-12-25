@@ -283,6 +283,42 @@ describe("registrar observaciones", () => {
   });
 });
 
+describe("deshacer un registro", () => {
+  const voidOne = (userId: string | null, id: string) => rpc<{ id: string; voided_at: string | null; voided_by: string | null }>(
+    db.pool, userId, "void_observation", [id],
+  ).then((rows) => rows[0]);
+
+  it("no borra la fila: guarda quién y cuándo, y repetir no cambia nada", async () => {
+    const session = await startSession(ids.teacher1);
+    const [a] = await enrollmentsOf(ids.courseX);
+    const saved = await record(ids.teacher1, session.id, a.id, "C");
+
+    const first = await voidOne(ids.teacher1, saved.id);
+    const again = await voidOne(ids.teacher1, saved.id);
+
+    expect(first).toMatchObject({ id: saved.id, voided_by: ids.teacher1 });
+    expect(first.voided_at).not.toBeNull();
+    expect(again).toEqual(first);
+    const { rows } = await db.pool.query("select code from public.observations where id = $1", [saved.id]);
+    expect(rows).toEqual([{ code: "C" }]);
+  });
+
+  it("solo quien dicta la clase, y solo mientras está en curso", async () => {
+    const session = await startSession(ids.teacher1);
+    const [a] = await enrollmentsOf(ids.courseX);
+    const saved = await record(ids.teacher1, session.id, a.id, "I");
+
+    for (const user of [ids.teacher2, ids.admin, ids.coordinator, ids.outsider]) {
+      await expect(voidOne(user, saved.id)).rejects.toThrow("No puedes modificar esta clase.");
+    }
+    await expect(voidOne(null, saved.id)).rejects.toThrow(/permission denied/);
+    await expect(voidOne(ids.teacher1, randomUUID())).rejects.toThrow("No puedes modificar esta clase.");
+
+    await rpc(db.pool, ids.teacher1, "set_session_status", [session.id, "closed"]);
+    await expect(voidOne(ids.teacher1, saved.id)).rejects.toThrow("La clase está cerrada");
+  });
+});
+
 describe("asistencia", () => {
   it("gana la marca más reciente aunque llegue después un reintento antiguo", async () => {
     const session = await startSession(ids.teacher1);

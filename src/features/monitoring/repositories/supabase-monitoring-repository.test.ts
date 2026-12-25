@@ -218,6 +218,129 @@ describe("guardado y relectura por separado", () => {
   });
 });
 
+describe("registrar sin releer todo", () => {
+  /** El servidor confirma cada registro con su fila; `store` la agrega a las lecturas. */
+  function confirming(fake: FakeSupabase, { store = true } = {}) {
+    let seq = 100;
+    return (name: string, args: Record<string, unknown>): Response => {
+      if (name === "record_observation") {
+        const known = fake.data.observations.find((row) => row.id === args.p_id);
+        if (known) return { data: known, error: null };
+        seq += 1;
+        const row = {
+          id: args.p_id, seq, session_id: args.p_session_id, enrollment_id: args.p_enrollment_id, round: args.p_round,
+          code: args.p_code, progress: args.p_progress ?? 0, note: null, observed_at: args.p_observed_at, voided_at: null,
+        };
+        if (store) fake.data.observations.push(row);
+        return { data: row, error: null };
+      }
+      if (name === "set_attendance") {
+        const row = { ...fake.data.session_students[0], present: args.p_present, present_changed_at: args.p_changed_at };
+        if (store) fake.data.session_students = [row];
+        return { data: row, error: null };
+      }
+      return { data: {}, error: null };
+    };
+  }
+  const reads = (fake: FakeSupabase) => fake.selects.length;
+
+  it("incorpora la fila confirmada sin leer las tablas otra vez", async () => {
+    const { fake, repository } = await setup();
+    fake.answer = confirming(fake);
+    const before = reads(fake);
+
+    const result = await repository.execute(observation);
+
+    expect(reads(fake)).toBe(before);
+    expect(result.state.observations).toMatchObject([{ id: 101, sessionId: 9, studentId: "e1", code: "R", progress: 50 }]);
+    expect(result).toMatchObject({ observationId: 101 });
+  });
+
+  it("una lectura que empezó antes no borra de la pantalla lo recién confirmado", async () => {
+    const { fake, repository } = await setup();
+    fake.answer = confirming(fake, { store: false });
+    const older = repository.load(); // sus filas todavía no incluyen el registro
+    await repository.execute(observation);
+
+    const loaded = await older;
+
+    expect(loaded).toMatchObject({ status: "ready", state: { observations: [{ id: 101 }] } });
+  });
+
+  it("una lectura posterior manda: si otro dispositivo cambió algo, se ve", async () => {
+    const { fake, repository } = await setup();
+    fake.answer = confirming(fake, { store: false });
+    await repository.execute(observation);
+
+    const loaded = await repository.load();
+
+    expect(loaded).toMatchObject({ status: "ready", state: { observations: [] } });
+  });
+
+  it("guarda varios registros a la vez sin perder ninguno", async () => {
+    const { fake, repository } = await setup();
+    fake.answer = confirming(fake);
+    const input = { sessionId: 9, studentId: "e1", code: "R" as const, progress: 50 };
+
+    await Promise.all([1, 2, 3].map((round) => repository.execute({ type: "addObservation", input: { ...input, round } })));
+    const last = await repository.execute({ type: "setPresence", sessionId: 9, studentId: "e1", present: false });
+
+    expect(last.state.observations.map((item) => item.round).sort()).toEqual([1, 2, 3]);
+    expect(last.state.sessionStudents[0].present).toBe(false);
+  });
+
+  it("repetir el mismo registro después de confirmado es una acción nueva; antes, no", async () => {
+    const { fake, repository } = await setup();
+    fake.answer = confirming(fake);
+
+    await Promise.all([repository.execute(observation), repository.execute(observation)]);
+    expect(new Set(fake.idsOf("record_observation")).size).toBe(1);
+    expect(fake.data.observations).toHaveLength(1);
+
+    await repository.execute(observation);
+    expect(new Set(fake.idsOf("record_observation")).size).toBe(2);
+  });
+
+  it("un registro antiguo que se reintenta no deshace una ausencia marcada después", async () => {
+    const { fake, repository } = await setup();
+    fake.answer = () => ({ data: null, error: NETWORK });
+    await expect(repository.execute(observation)).rejects.toBeInstanceOf(SyncError);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    fake.answer = confirming(fake);
+    await repository.execute({ type: "setPresence", sessionId: 9, studentId: "e1", present: false });
+
+    const retried = await repository.execute(observation);
+
+    expect(retried.state.observations).toHaveLength(1);
+    expect(retried.state.sessionStudents[0].present).toBe(false);
+  });
+
+  it("deshacer usa el id del servidor y quita el registro de la pantalla", async () => {
+    const { fake, repository } = await setup();
+    fake.answer = confirming(fake);
+    const saved = await repository.execute(observation) as { observationId?: number };
+
+    const result = await repository.execute({ type: "voidObservation", observationId: saved.observationId! });
+
+    expect(fake.calls.at(-1)).toMatchObject({ name: "void_observation", args: { p_observation_id: fake.data.observations[0].id } });
+    expect(result.state.observations).toEqual([]);
+  });
+
+  it("una observación anulada no cuenta al leer, y sin la migración «Deshacer» no está disponible", async () => {
+    const { fake, repository } = await setup();
+    fake.data.observations = [
+      { id: "o1", seq: 1, session_id: "u-9", enrollment_id: "e1", round: 1, code: "I", progress: 0, note: null, observed_at: "2026-10-11T12:01:00Z", voided_at: null },
+      { id: "o2", seq: 2, session_id: "u-9", enrollment_id: "e1", round: 1, code: "C", progress: 100, note: null, observed_at: "2026-10-11T12:02:00Z", voided_at: "2026-10-11T12:03:00Z" },
+    ];
+    expect(await repository.load()).toMatchObject({ state: { observations: [{ id: 1, code: "I" }] } });
+    expect(repository.getAccount()).toMatchObject({ supportsUndo: true });
+
+    fake.missingColumns = new Set(["voided_at"]);
+    await repository.load();
+    expect(repository.getAccount()).toMatchObject({ supportsUndo: false });
+  });
+});
+
 describe("columnas todavía no migradas", () => {
   it("toRepositoryError conserva el código del servidor", () => {
     expect((toRepositoryError({ message: "column schools.kind does not exist", code: "42703" }) as { code?: string }).code).toBe("42703");

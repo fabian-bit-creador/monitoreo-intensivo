@@ -13,8 +13,10 @@ import {
   type MonitoringRepository,
 } from "./monitoring-repository";
 import {
+  mapObservation,
   mapRowsToState,
   type DbRows,
+  type ObservationRow,
   type RemoteAccount,
   type RemoteIndex,
 } from "./supabase-mapping";
@@ -76,13 +78,15 @@ async function fetchRows(client: SupabaseClient, user: { id: string; email: stri
     for (const column of order) query = query.order(column);
     return query.range(from, to);
   });
-  // Las columnas de ADR 0004 son opcionales: sin la migración, se leen las anteriores.
+  // Las columnas nuevas son opcionales: sin su migración, se leen las anteriores.
+  const outdated = new Set<string>();
   const table = async (name: string, columns: string, order: string[], newer: string[] = []) => {
     if (!newer.length) return select(name, columns, order);
     try {
       return await select(name, [columns, ...newer].join(", "), order);
     } catch (error) {
       if (!(error instanceof SyncError) || error.code !== UNDEFINED_COLUMN) throw error;
+      outdated.add(name);
       return select(name, columns, order);
     }
   };
@@ -110,13 +114,14 @@ async function fetchRows(client: SupabaseClient, user: { id: string; email: stri
       ["session_id", "enrollment_id"],
       ["is_focus"],
     ),
-    table("observations", "id, seq, session_id, enrollment_id, round, code, progress, note, observed_at", ["seq"]),
+    table("observations", "id, seq, session_id, enrollment_id, round, code, progress, note, observed_at", ["seq"], ["voided_at"]),
   ]);
   return {
     userId: user.id,
     userEmail: user.email,
     schools, memberships, profiles, courses, students, enrollments, roomTemplates,
     roomSlots, seatAssignments, sessions, sessionStudents, observations,
+    supportsUndo: !outdated.has("observations"),
   } as DbRows;
 }
 
@@ -129,6 +134,21 @@ type OperationTable = "sessions" | "observations" | "roomTemplates";
  */
 type PendingOperation = { id: string; at: string; table: OperationTable };
 
+type AttendanceRow = {
+  session_id: string;
+  enrollment_id: string;
+  present: boolean;
+  present_changed_at: string | null;
+};
+
+type StateChange = (state: MonitoringState) => MonitoringState;
+
+/** La fila que devuelve una función, si trae lo necesario para mostrarla. */
+function confirmedRow<T extends object>(value: unknown, key: keyof T): T | null {
+  const row = value as T | null;
+  return row && typeof row === "object" && row[key] !== undefined && row[key] !== null ? row : null;
+}
+
 /**
  * Persistencia en Supabase (ADR 0002 y 0003). Cada comando se valida con las
  * mismas reglas del modo local y luego se envía como una operación
@@ -139,16 +159,28 @@ type PendingOperation = { id: string; at: string; table: OperationTable };
  * falla, el cambio sigue guardado (StaleViewError). Si no hay respuesta, la
  * operación conserva su id hasta verse en el servidor, así que repetirla no
  * la duplica.
+ *
+ * Registrar, deshacer y marcar asistencia no releen todo: el servidor devuelve
+ * la fila confirmada y se incorpora al estado (ADR 0007). Así varios toques
+ * seguidos se guardan a la vez.
  */
 export class SupabaseMonitoringRepository implements MonitoringRepository {
   readonly kind = "remote" as const;
   private state: MonitoringState | null = null;
-  private index: RemoteIndex = { sessionUuid: new Map(), sessionSeq: new Map() };
+  private index: RemoteIndex = { sessionUuid: new Map(), sessionSeq: new Map(), observationUuid: new Map() };
   private account: RemoteAccount | null = null;
   private requested = 0;
   private applied = 0;
   private pending = new Map<string, PendingOperation>();
   private refreshSoon: (() => void) | null = null;
+  /**
+   * Cambios confirmados que una lectura ya iniciada puede no traer. `during`
+   * es la última lectura pedida al confirmarse: se vuelven a aplicar sobre
+   * ella y sobre las anteriores.
+   */
+  private confirmed: Array<{ during: number; change: StateChange }> = [];
+  /** Hora de la última marca de asistencia confirmada, por clase y estudiante. */
+  private attendanceAt = new Map<string, number>();
 
   constructor(
     private readonly client: SupabaseClient,
@@ -173,8 +205,8 @@ export class SupabaseMonitoringRepository implements MonitoringRepository {
     if (!this.state) throw new Error("Los datos todavía no se cargan.");
     // Mismas reglas que el modo local: los errores llegan sin ir al servidor.
     const local = applyCommand(this.state, command);
-    const outputs = await this.send(command, local);
-    const state = await this.refreshAfterWrite();
+    const { change, ...outputs } = await this.send(command, local);
+    const state = change ? this.merge(change as StateChange) : await this.refreshAfterWrite();
     return { ...local, ...outputs, state } as CommandResult<C>;
   }
 
@@ -216,11 +248,37 @@ export class SupabaseMonitoringRepository implements MonitoringRepository {
     const mapped = mapRowsToState(rows);
     if (request > this.applied) {
       this.applied = request;
-      this.state = mapped.state;
+      // Lo confirmado antes de pedir esta lectura ya viene en ella.
+      this.confirmed = this.confirmed.filter(({ during }) => during >= request);
       this.index = mapped.index;
+      this.state = this.confirmed.reduce((state, { change }) => change(state), mapped.state);
       this.account = mapped.account;
     }
     return this.state as MonitoringState;
+  }
+
+  /** Incorpora al estado un cambio que el servidor ya confirmó. */
+  private merge(change: StateChange) {
+    this.confirmed.push({ during: this.requested, change });
+    this.state = change(this.state as MonitoringState);
+    return this.state;
+  }
+
+  /** Marca de asistencia confirmada; una más antigua no reemplaza a otra posterior. */
+  private presenceChange(sessionId: number, studentId: string, present: boolean, at: string | null): StateChange {
+    const key = `${sessionId}:${studentId}`;
+    const time = at ? Date.parse(at) : Date.now();
+    const latest = this.attendanceAt.get(key);
+    if (latest !== undefined && latest > time) return (state) => state;
+    this.attendanceAt.set(key, time);
+    return (state) => ({
+      ...state,
+      sessionStudents: state.sessionStudents.map((row) => (
+        row.sessionId === sessionId && row.studentId === studentId && row.present !== present
+          ? { ...row, present }
+          : row
+      )),
+    });
   }
 
   /** El servidor ya confirmó: si releer falla, el cambio no se perdió. */
@@ -301,7 +359,7 @@ export class SupabaseMonitoringRepository implements MonitoringRepository {
         const operation = this.operation("observations", [
           sessionId, input.studentId, input.round, input.code, input.progress ?? null, input.note ?? null,
         ]);
-        await this.tracked(operation, () => this.rpc("record_observation", {
+        const saved = await this.tracked(operation, () => this.rpc<unknown>("record_observation", {
           p_id: operation.id,
           p_session_id: sessionId,
           p_enrollment_id: input.studentId,
@@ -312,16 +370,43 @@ export class SupabaseMonitoringRepository implements MonitoringRepository {
           // La hora en que se observó, aunque se reintente después.
           p_observed_at: operation.at,
         }, true));
-        return {};
+        const row = confirmedRow<ObservationRow>(saved, "seq");
+        if (!row) return {};
+        // Ya se ve: registrar lo mismo otra vez es una acción nueva.
+        this.pending.delete(operation.name);
+        const observation = mapObservation(row, input.sessionId);
+        if (row.voided_at) return { change: (state: MonitoringState) => state, observationId: observation.id };
+        const present = this.presenceChange(input.sessionId, input.studentId, true, row.observed_at);
+        const change: StateChange = (state) => {
+          this.index.observationUuid.set(observation.id, row.id);
+          return present(state.observations.some((item) => item.id === observation.id)
+            ? state
+            : { ...state, observations: [...state.observations, observation] });
+        };
+        return { change, observationId: observation.id };
       }
-      case "setPresence":
-        await this.rpc("set_attendance", {
+      case "voidObservation": {
+        const { observationId } = command;
+        const uuid = this.index.observationUuid.get(observationId);
+        if (!uuid) throw new Error("Ese registro ya no está. Actualiza la página.");
+        await this.rpc("void_observation", { p_observation_id: uuid }, true);
+        const change: StateChange = (state) => ({
+          ...state,
+          observations: state.observations.filter((item) => item.id !== observationId),
+        });
+        return { change };
+      }
+      case "setPresence": {
+        const saved = await this.rpc<unknown>("set_attendance", {
           p_session_id: this.sessionUuid(command.sessionId),
           p_enrollment_id: command.studentId,
           p_present: command.present,
           p_changed_at: new Date().toISOString(),
         }, true);
-        return {};
+        const row = confirmedRow<AttendanceRow>(saved, "enrollment_id");
+        if (!row) return {};
+        return { change: this.presenceChange(command.sessionId, command.studentId, row.present, row.present_changed_at) };
+      }
       case "setSessionStatus":
         await this.rpc("set_session_status", {
           p_session_id: this.sessionUuid(command.sessionId),

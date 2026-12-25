@@ -4,10 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createLimiter } from "@/lib/limiter";
 import type { ClassSession, SessionMetrics, Student } from "@/types/monitoring";
 import type { MonitoringCommand } from "../lib/commands";
-import { planQuickMark, QUICK_MARKS } from "../lib/quick-record";
+import { planQuickMark, QUICK_MARKS, type RecordCommand } from "../lib/quick-record";
 import type { SaveResult } from "./use-monitoring-store";
-
-type RecordCommand = Extract<MonitoringCommand, { type: "addObservation" | "setPresence" }>;
 
 /** Un registro que todavía no confirma el servidor. */
 export type QuickTask = {
@@ -41,6 +39,8 @@ type QuickRecordInput = {
 
 const MAX_PARALLEL = 6;
 const MAX_UNDO = 20;
+/** Lo que tarda la pantalla en mostrar un registro ya guardado, con holgura. */
+const REPAINT_MS = 300;
 
 /**
  * Registro rápido (ADR 0007): cada toque se guarda por su cuenta, sin bloquear
@@ -56,6 +56,7 @@ export function useQuickRecord({ save, session, metrics, round, canUndo, notify,
   const counter = useRef(0);
   const limited = useRef(createLimiter(MAX_PARALLEL));
   const lastByStudent = useRef(new Map<string, Promise<void>>());
+  const sending = useRef(new Map<string, RecordCommand>());
 
   const failed = useMemo(() => tasks.filter((task) => task.status === "failed"), [tasks]);
   const savingCount = tasks.length - failed.length;
@@ -88,14 +89,20 @@ export function useQuickRecord({ save, session, metrics, round, canUndo, notify,
   async function run(task: QuickTask) {
     const key = `${task.sessionId}:${task.studentId}`;
     const previous = lastByStudent.current.get(key) ?? Promise.resolve();
+    const settle = () => {
+      if (sending.current.get(key) === task.command) sending.current.delete(key);
+    };
+    sending.current.set(key, task.command);
     const current = previous.then(async () => {
       const outcome = await limited.current(() => save(task.command));
       if (!outcome.ok) {
+        settle();
         setTasks((list) => list.map((item) => (
           item.id === task.id ? { ...item, status: "failed", error: outcome.message } : item
         )));
         return;
       }
+      window.setTimeout(settle, REPAINT_MS);
       setTasks((list) => list.filter((item) => item.id !== task.id));
       const observationId = task.command.type === "addObservation"
         ? (outcome.result as { observationId?: number } | null)?.observationId ?? null
@@ -115,9 +122,13 @@ export function useQuickRecord({ save, session, metrics, round, canUndo, notify,
     if (!session || !metrics || session.status !== "active") return;
     const batchId = ++counter.current;
     const planned: QuickTask[] = [];
+    const onTheWay = new Map(students.flatMap((student) => {
+      const command = sending.current.get(`${session.id}:${student.id}`);
+      return command ? [[student.id, command] as const] : [];
+    }));
     for (const student of students) {
       const plan = planQuickMark(option.mark, student, {
-        sessionId: session.id, round, latest: metrics.latest, presenceMap: metrics.presenceMap,
+        sessionId: session.id, round, latest: metrics.latest, presenceMap: metrics.presenceMap, sending: onTheWay,
       });
       if ("skip" in plan) {
         if (students.length === 1) notify(plan.skip);
@@ -165,6 +176,8 @@ export function useQuickRecord({ save, session, metrics, round, canUndo, notify,
     if (!undoable || undoing) return;
     const batch = undoable;
     setUndoing(true);
+    // Tras deshacer, el mismo estado se puede volver a registrar.
+    batch.steps.forEach((step) => sending.current.delete(`${step.sessionId}:${step.studentId}`));
     const outcomes = await Promise.all(batch.steps.map(async (step): Promise<{ step: UndoStep; message: string }> => {
       const { observationId, sessionId, studentId, wasAbsent } = step;
       if (observationId !== null) {

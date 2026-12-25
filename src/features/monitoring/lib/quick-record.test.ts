@@ -8,6 +8,7 @@ import {
   recentClassPlans,
   studentsWithoutRecord,
   type QuickMark,
+  type RecordCommand,
 } from "./quick-record";
 import { COURSE_ID, OTHER_COURSE_ID, buildSession, buildStudent, observationRows } from "./test-fixtures";
 
@@ -47,6 +48,23 @@ describe("qué hace un toque", () => {
     const latest = observationRows([{ studentId: "a", code: "C" }]);
     expect(planQuickMark(code("C", 100), ANA, context({ latest }))).toEqual({ skip: "Estudiante a ya está en C" });
     expect(planQuickMark(code("C", 100), ANA, context({ latest, round: 2 }))).toHaveProperty("command");
+  });
+
+  it("lo que va en camino cuenta como hecho: un doble toque no duplica y una corrección rápida manda", () => {
+    const send = (mark: QuickMark, sending?: RecordCommand) => planQuickMark(mark, ANA, {
+      ...context({ latest: observationRows([{ studentId: "a", code: "C" }]) }),
+      sending: sending ? new Map([["a", sending]]) : undefined,
+    });
+    const first = send(code("I", 0));
+    if ("skip" in first) throw new Error(first.skip);
+    expect(send(code("I", 0), first.command)).toHaveProperty("skip");
+    // La pantalla todavía muestra C, pero «I» ya salió: volver a C es otro registro.
+    expect(send(code("C", 100), first.command)).toHaveProperty("command");
+
+    const absent = send({ kind: "absent" });
+    if ("skip" in absent) throw new Error(absent.skip);
+    expect(send({ kind: "absent" }, absent.command)).toEqual({ skip: "Estudiante a ya está ausente" });
+    expect(send(code("C", 100), absent.command)).toMatchObject({ wasAbsent: true });
   });
 
   it("cambia el porcentaje de R aunque el código sea el mismo", () => {

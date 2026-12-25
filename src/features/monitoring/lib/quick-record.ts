@@ -32,10 +32,12 @@ export function markLabel(mark: QuickMark) {
   return mark.code === "R" ? `R ${mark.progress}%` : mark.code;
 }
 
+export type RecordCommand = Extract<MonitoringCommand, { type: "addObservation" | "setPresence" }>;
+
 export type QuickPlan =
   | { skip: string }
   | {
-      command: Extract<MonitoringCommand, { type: "addObservation" | "setPresence" }>;
+      command: RecordCommand;
       label: string;
       /** Estaba ausente: al deshacer, vuelve a quedar ausente. */
       wasAbsent: boolean;
@@ -46,24 +48,32 @@ type QuickContext = {
   round: number;
   latest: Map<string, Observation>;
   presenceMap: Map<string, boolean>;
+  /** Último registro en camino de cada estudiante: la pantalla aún no lo muestra. */
+  sending?: Map<string, RecordCommand>;
 };
 
 /**
  * Qué hace un toque sobre un estudiante. Repetir el mismo estado en el mismo
  * recorrido no crea otro registro; tocar a un ausente con «Ausente» lo deja
- * presente.
+ * presente. Lo que va en camino cuenta como hecho: un doble toque no duplica.
  */
 export function planQuickMark(mark: QuickMark, student: Student, context: QuickContext): QuickPlan {
-  const { sessionId, round, latest, presenceMap } = context;
-  const wasAbsent = presenceMap.get(student.id) === false;
+  const { sessionId, round, latest, presenceMap, sending } = context;
+  const sent = sending?.get(student.id);
+  const wasAbsent = sent
+    ? sent.type === "setPresence" && !sent.present
+    : presenceMap.get(student.id) === false;
   if (mark.kind === "absent") {
+    if (sent?.type === "setPresence") {
+      return { skip: `${student.displayName} ya está ${sent.present ? "presente" : "ausente"}` };
+    }
     return {
       command: { type: "setPresence", sessionId, studentId: student.id, present: wasAbsent },
       label: wasAbsent ? "Presente" : "Ausente",
       wasAbsent,
     };
   }
-  const current = latest.get(student.id);
+  const current = sent?.type === "addObservation" ? sent.input : latest.get(student.id);
   if (!wasAbsent && current?.round === round && current.code === mark.code && current.progress === mark.progress) {
     return { skip: `${student.displayName} ya está en ${markLabel(mark)}` };
   }
